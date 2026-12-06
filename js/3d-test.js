@@ -9,7 +9,7 @@ import { createBuildingDetailSystem } from "./building-details.js?v=20260822n";
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
 import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
 import { createRealisticRooftopEquipmentSystem, createRealisticStreetlightSystem } from "./realistic-infrastructure.js?v=20260822a";
-import { createInvestigationRoom } from "./interior.js?v=1";
+import { createInvestigationRoom, investigationLocations } from "./interior.js?v=2";
 
 const scene = new THREE.Scene();
 
@@ -1123,12 +1123,12 @@ let rooftopUnitCount = 0;
 const storefrontLabels = ["山田商店", "喫茶みなと", "中華そば", "青葉薬局", "クリーニング", "大衆酒場"];
 const storefrontColors = ["#8c4036", "#345d6b", "#a07835", "#47705d", "#786b52", "#6e3f45"];
 
-function makeJapaneseFacadeSignTexture(index) {
+function makeJapaneseFacadeSignTexture(index, location) {
   const canvas = document.createElement("canvas");
   canvas.width = 384;
   canvas.height = 96;
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = storefrontColors[index % storefrontColors.length];
+  ctx.fillStyle = location?.signColor ?? storefrontColors[index % storefrontColors.length];
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.fillStyle = "rgba(255,255,255,0.08)";
   for (let i = 0; i < 9; i++) ctx.fillRect(i * 51, (i * 23) % 80, 28, 3);
@@ -1139,7 +1139,7 @@ function makeJapaneseFacadeSignTexture(index) {
   ctx.font = "bold 42px sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText(storefrontLabels[index % storefrontLabels.length], canvas.width / 2, canvas.height / 2 + 2);
+  ctx.fillText(location?.name ?? storefrontLabels[index % storefrontLabels.length], canvas.width / 2, canvas.height / 2 + 2);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return texture;
@@ -1148,9 +1148,9 @@ function makeJapaneseFacadeSignTexture(index) {
 // ---------- 街のレイアウト（建物・月極駐車場・空き地を混在させる） ----------
 const buildingDiagnostics = [];
 const facadeSignDiagnostics = [];
-// 開始地点から歩いて行ける、南側の事務所（skyscraperA）。
-const INVESTIGATION_BUILDING = 45;
-let investigationEntrance = null;
+const investigationEntrances = [];
+const investigationRooms = new Map();
+const totalClues = [...investigationLocations.values()].reduce((total, location) => total + location.clues, 0);
 let investigationRoom = null;
 let outdoorPose = null;
 window.__buildingDiagnostics = buildingDiagnostics;
@@ -1302,16 +1302,24 @@ Array.from({ length: TOTAL_CITY_SLOTS }, (_, index) => index).forEach((idx) => {
       scene.add(model);
 
       const finalBox = new THREE.Box3().setFromObject(model);
-      if (idx === INVESTIGATION_BUILDING) {
-        // このモデルの正面扉は中央、外壁より少し奥にある。
-        const door = model.localToWorld(new THREE.Vector3(0, 0.27, -0.48));
+      const location = investigationLocations.get(idx);
+      if (location) {
+        const door = model.localToWorld(new THREE.Vector3(...location.door));
+        const front = new THREE.Vector3(0, 0, -1).applyAxisAngle(new THREE.Vector3(0, 1, 0), layout.rotation);
+        if (Math.abs(front.x) > 0.5) door.x = front.x > 0 ? finalBox.max.x : finalBox.min.x;
+        else door.z = front.z > 0 ? finalBox.max.z : finalBox.min.z;
         const marker = new THREE.Mesh(
           new THREE.OctahedronGeometry(0.115),
           new THREE.MeshBasicMaterial({ color: 0xf4ce81 })
         );
-        marker.position.set(door.x, door.y + 0.35, finalBox.max.z + 0.08);
+        marker.position.copy(door).addScaledVector(front, 0.08);
+        marker.position.y += 0.35;
         scene.add(marker);
-        investigationEntrance = { x: door.x, z: finalBox.max.z + 0.42, marker };
+        door.addScaledVector(front, 0.42);
+        investigationEntrances.push({ x: door.x, z: door.z, marker, location });
+        renderer.domElement.dataset.investigationEntrances = JSON.stringify(
+          investigationEntrances.map(({ x, z, location }) => ({ x, z, id: location.id }))
+        );
       }
       boxEntry.minX = finalBox.min.x;
       boxEntry.maxX = finalBox.max.x;
@@ -1378,8 +1386,8 @@ Array.from({ length: TOTAL_CITY_SLOTS }, (_, index) => index).forEach((idx) => {
       }
 
       // 看板は屋上に浮かせず、モデル正面の地上階付近へ置く。
-      if (decorRandom() < 0.58 && topY > CURB_HEIGHT + 1.2) {
-        const signTexture = makeJapaneseFacadeSignTexture(idx);
+      if ((decorRandom() < 0.58 || location?.signColor) && topY > CURB_HEIGHT + 1.2) {
+        const signTexture = makeJapaneseFacadeSignTexture(idx, location?.signColor ? location : undefined);
         const neonMat = new THREE.MeshStandardMaterial({
           map: signTexture,
           emissiveMap: signTexture,
@@ -1768,8 +1776,15 @@ function distanceTo(target) {
 
 function nearestInteraction() {
   if (!outdoorPose) {
-    return investigationEntrance && distanceTo(investigationEntrance) <= 1.1
-      ? { action: "enter", label: "入る" } : null;
+    let nearest = null;
+    let range = 1.1;
+    for (const entrance of investigationEntrances) {
+      const distance = distanceTo(entrance);
+      if (distance > range) continue;
+      range = distance;
+      nearest = { action: "enter", label: "入る", location: entrance.location };
+    }
+    return nearest;
   }
   if (distanceTo(investigationRoom.exit) <= 0.92) return { action: "exit", label: "外へ出る" };
   let nearest = null;
@@ -1785,38 +1800,47 @@ function nearestInteraction() {
 
 function updateCaseHud() {
   const count = evidence.size;
-  journalButton.textContent = `捜査メモ ${count}/3`;
+  journalButton.textContent = `捜査メモ ${count}/${totalClues}`;
   renderer.domElement.dataset.caseLocation = outdoorPose ? "interior" : "street";
+  renderer.domElement.dataset.activeInterior = investigationRoom?.id ?? "";
   renderer.domElement.dataset.evidenceCount = String(count);
   if (outdoorPose) {
-    objective.textContent = count === 3 ? "証拠を3件記録した。玄関から外へ出られる。" : "事件現場 · 光る目印を調べる";
-  } else if (count === 3) {
-    objective.textContent = "現場捜査完了 · 証拠3件を記録";
+    const localCount = investigationRoom.clues.filter((clue) => evidence.has(clue.id)).length;
+    objective.textContent = `${investigationRoom.name} · 手がかり ${localCount}/${investigationRoom.clues.length}`;
+  } else if (count === totalClues) {
+    objective.textContent = `現場捜査完了 · 証拠${totalClues}件を記録`;
   } else {
-    objective.textContent = "事件現場 · 開始地点の右後方にある金色の目印へ";
+    objective.textContent = "街の南側に3か所 · 金色の目印が入口";
   }
 }
 
 function updateActionButton() {
-  const label = nearestInteraction()?.label;
+  const interaction = nearestInteraction();
+  const label = interaction?.label;
   actionButton.hidden = !label || inputPaused();
   if (label && actionButton.textContent !== label) actionButton.textContent = label;
+  if (!outdoorPose && evidence.size < totalClues) {
+    const heading = interaction?.location?.name ?? "街の南側に3か所 · 金色の目印が入口";
+    if (objective.textContent !== heading) objective.textContent = heading;
+  }
 }
 
 function showJournal(selectedClue = null) {
   resetInput();
   journalList.replaceChildren();
-  const clues = investigationRoom?.clues.filter((clue) => evidence.has(clue.id)) ?? [];
+  const clues = [...investigationRooms.values()].flatMap((room) =>
+    room.clues.filter((clue) => evidence.has(clue.id)).map((clue) => ({ clue, room: room.name }))
+  );
   if (clues.length === 0) {
     const empty = document.createElement("p");
     empty.textContent = "現場で調べた手がかりがここに記録されます。";
     journalList.append(empty);
   }
-  for (const clue of clues) {
+  for (const { clue, room } of clues) {
     const entry = document.createElement("article");
     const title = document.createElement("h3");
     const text = document.createElement("p");
-    title.textContent = clue.label;
+    title.textContent = `${clue.label} · ${room}`;
     text.textContent = clue.text;
     entry.append(title, text);
     journalList.append(entry);
@@ -1826,14 +1850,17 @@ function showJournal(selectedClue = null) {
   journalList.querySelector(".selected-clue")?.scrollIntoView({ block: "nearest" });
 }
 
-function changeLocation(enter) {
-  if (enter && !investigationRoom) investigationRoom = createInvestigationRoom(THREE);
+function changeLocation(location) {
+  if (location && !investigationRooms.has(location.id)) {
+    investigationRooms.set(location.id, createInvestigationRoom(THREE, location));
+  }
   transitioning = true;
   resetInput();
   fade.classList.add("visible");
   window.setTimeout(() => {
-    if (enter) {
+    if (location) {
       outdoorPose = { position: player.position.clone(), yaw: cameraYaw, rotation: player.rotation.y };
+      investigationRoom = investigationRooms.get(location.id);
       investigationRoom.scene.add(player);
       player.position.copy(investigationRoom.spawn);
       player.rotation.y = Math.PI;
@@ -1844,6 +1871,7 @@ function changeLocation(enter) {
       cameraYaw = outdoorPose.yaw;
       player.rotation.y = outdoorPose.rotation;
       outdoorPose = null;
+      investigationRoom = null;
     }
     currentCameraDistance = allowedCameraDistance(player.position, Math.sin(cameraYaw), Math.cos(cameraYaw));
     updateCamera(0);
@@ -1867,7 +1895,7 @@ function interact() {
     updateCaseHud();
     showJournal(interaction.clue);
   } else {
-    changeLocation(interaction.action === "enter");
+    changeLocation(interaction.location);
   }
 }
 
@@ -1940,8 +1968,9 @@ function loop(now) {
     if (!inputPaused()) updatePlayer(dt);
     updateCamera(dt);
     updateActionButton();
-    const marker = investigationEntrance?.marker;
-    if (marker && !outdoorPose) marker.rotation.y = now * 0.0015;
+    if (!outdoorPose) {
+      for (const { marker } of investigationEntrances) marker.rotation.y = now * 0.0015;
+    }
   } else {
     visualQa.applyFixedCamera();
   }
