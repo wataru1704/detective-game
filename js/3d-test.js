@@ -9,6 +9,7 @@ import { createBuildingDetailSystem } from "./building-details.js?v=20260822n";
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
 import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
 import { createRealisticRooftopEquipmentSystem, createRealisticStreetlightSystem } from "./realistic-infrastructure.js?v=20260822a";
+import { createInvestigationRoom } from "./interior.js?v=1";
 
 const scene = new THREE.Scene();
 
@@ -1147,6 +1148,11 @@ function makeJapaneseFacadeSignTexture(index) {
 // ---------- 街のレイアウト（建物・月極駐車場・空き地を混在させる） ----------
 const buildingDiagnostics = [];
 const facadeSignDiagnostics = [];
+// 開始地点から歩いて行ける、南側の事務所（skyscraperA）。
+const INVESTIGATION_BUILDING = 45;
+let investigationEntrance = null;
+let investigationRoom = null;
+let outdoorPose = null;
 window.__buildingDiagnostics = buildingDiagnostics;
 renderer.domElement.dataset.buildingsExpected = String(TOTAL_CITY_SLOTS - OPEN_LOT_INDICES.length);
 renderer.domElement.dataset.buildingsPlaced = "0";
@@ -1296,6 +1302,17 @@ Array.from({ length: TOTAL_CITY_SLOTS }, (_, index) => index).forEach((idx) => {
       scene.add(model);
 
       const finalBox = new THREE.Box3().setFromObject(model);
+      if (idx === INVESTIGATION_BUILDING) {
+        // このモデルの正面扉は中央、外壁より少し奥にある。
+        const door = model.localToWorld(new THREE.Vector3(0, 0.27, -0.48));
+        const marker = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.115),
+          new THREE.MeshBasicMaterial({ color: 0xf4ce81 })
+        );
+        marker.position.set(door.x, door.y + 0.35, finalBox.max.z + 0.08);
+        scene.add(marker);
+        investigationEntrance = { x: door.x, z: finalBox.max.z + 0.42, marker };
+      }
       boxEntry.minX = finalBox.min.x;
       boxEntry.maxX = finalBox.max.x;
       boxEntry.minZ = finalBox.min.z;
@@ -1470,7 +1487,7 @@ function setAction(action) {
 }
 
 function isBlocked(x, z) {
-  return playerCollisionBoxes.some(
+  return activeCollisionBoxes().some(
     (b) =>
       x + PLAYER_RADIUS > b.minX &&
       x - PLAYER_RADIUS < b.maxX &&
@@ -1479,18 +1496,26 @@ function isBlocked(x, z) {
   );
 }
 
+function activeCollisionBoxes() {
+  return outdoorPose ? investigationRoom.collisionBoxes : playerCollisionBoxes;
+}
+
+function playerGroundAt(x, z) {
+  return outdoorPose ? 0 : groundHeightAt(x, z);
+}
+
 function updatePlayerMovementDiagnostics() {
-  const groundHeight = groundHeightAt(player.position.x, player.position.z);
+  const groundHeight = playerGroundAt(player.position.x, player.position.z);
   playerMovementDiagnostics.position = {
     x: Number(player.position.x.toFixed(3)),
     y: Number(player.position.y.toFixed(3)),
     z: Number(player.position.z.toFixed(3)),
   };
   playerMovementDiagnostics.groundHeight = groundHeight;
-  playerMovementDiagnostics.collisionBoxCount = playerCollisionBoxes.length;
+  playerMovementDiagnostics.collisionBoxCount = activeCollisionBoxes().length;
   renderer.domElement.dataset.playerPosition = JSON.stringify(playerMovementDiagnostics.position);
   renderer.domElement.dataset.playerGroundHeight = groundHeight.toFixed(3);
-  renderer.domElement.dataset.playerCollisionBoxes = String(playerCollisionBoxes.length);
+  renderer.domElement.dataset.playerCollisionBoxes = String(playerMovementDiagnostics.collisionBoxCount);
   renderer.domElement.dataset.playerBlockedAttempts = String(playerMovementDiagnostics.blockedAttempts);
 }
 
@@ -1498,8 +1523,10 @@ updatePlayerMovementDiagnostics();
 
 // ---------- 入力 ----------
 const keys = {};
-document.addEventListener("keydown", (e) => (keys[e.key] = true));
-document.addEventListener("keyup", (e) => (keys[e.key] = false));
+document.addEventListener("keydown", (e) => {
+  if (!inputPaused()) keys[e.key.toLowerCase()] = true;
+});
+document.addEventListener("keyup", (e) => (keys[e.key.toLowerCase()] = false));
 
 // ---------- スマホ用バーチャルスティック ----------
 const joyBase = document.getElementById("joystick-base");
@@ -1532,6 +1559,7 @@ function joyReset() {
 }
 
 joyBase.addEventListener("pointerdown", (e) => {
+  if (inputPaused() || joyState.active) return;
   e.preventDefault();
   joyState.active = true;
   joyState.pointerId = e.pointerId;
@@ -1551,21 +1579,25 @@ window.addEventListener("pointercancel", (e) => {
 // ---------- 視点回転（画面ドラッグ、ボタン部分は除く） ----------
 let cameraYaw = 0;
 const YAW_SENSITIVITY = 0.008;
-let dragging = false;
+let cameraPointer = null;
 let lastPointerX = 0;
 
 renderer.domElement.addEventListener("pointerdown", (e) => {
-  dragging = true;
+  if (inputPaused() || cameraPointer !== null) return;
+  cameraPointer = e.pointerId;
   lastPointerX = e.clientX;
 });
 window.addEventListener("pointermove", (e) => {
-  if (!dragging) return;
+  if (cameraPointer !== e.pointerId) return;
   const deltaX = e.clientX - lastPointerX;
   lastPointerX = e.clientX;
   cameraYaw -= deltaX * YAW_SENSITIVITY;
 });
-window.addEventListener("pointerup", () => { dragging = false; });
-window.addEventListener("pointercancel", () => { dragging = false; });
+function releaseCamera(e) {
+  if (cameraPointer === e.pointerId) cameraPointer = null;
+}
+window.addEventListener("pointerup", releaseCamera);
+window.addEventListener("pointercancel", releaseCamera);
 
 const JOY_DEAD_ZONE = 0.15;
 
@@ -1575,11 +1607,11 @@ function updatePlayer(dt) {
   let forwardInput = 0;
   let strafeInput = 0;
   const p = player.position;
-  p.y = groundHeightAt(p.x, p.z);
-  if (keys["ArrowUp"] || keys["w"]) forwardInput += 1;
-  if (keys["ArrowDown"] || keys["s"]) forwardInput -= 1;
-  if (keys["ArrowRight"] || keys["d"]) strafeInput += 1;
-  if (keys["ArrowLeft"] || keys["a"]) strafeInput -= 1;
+  p.y = playerGroundAt(p.x, p.z);
+  if (keys.arrowup || keys.w) forwardInput += 1;
+  if (keys.arrowdown || keys.s) forwardInput -= 1;
+  if (keys.arrowright || keys.d) strafeInput += 1;
+  if (keys.arrowleft || keys.a) strafeInput -= 1;
 
   if (Math.hypot(joyState.x, joyState.z) > JOY_DEAD_ZONE) {
     forwardInput += joyState.z;
@@ -1606,25 +1638,26 @@ function updatePlayer(dt) {
     dx /= len;
     dz /= len;
   }
-  dx *= PLAYER_SPEED * dt;
-  dz *= PLAYER_SPEED * dt;
+  const speed = outdoorPose ? 2.65 : PLAYER_SPEED;
+  dx *= speed * dt;
+  dz *= speed * dt;
 
   let moved = false;
   let blockedThisFrame = false;
-  if (!isBlocked(p.x + dx, p.z)) {
+  if (dx !== 0 && !isBlocked(p.x + dx, p.z)) {
     p.x += dx;
     moved = true;
-  } else {
+  } else if (dx !== 0) {
     blockedThisFrame = true;
   }
-  if (!isBlocked(p.x, p.z + dz)) {
+  if (dz !== 0 && !isBlocked(p.x, p.z + dz)) {
     p.z += dz;
     moved = true;
-  } else {
+  } else if (dz !== 0) {
     blockedThisFrame = true;
   }
   if (blockedThisFrame) playerMovementDiagnostics.blockedAttempts += 1;
-  p.y = groundHeightAt(p.x, p.z);
+  p.y = playerGroundAt(p.x, p.z);
   updatePlayerMovementDiagnostics();
 
   if (moved) {
@@ -1668,11 +1701,13 @@ function segmentBoxEntryTime(startX, startZ, endX, endZ, box, padding) {
 }
 
 function allowedCameraDistance(playerPosition, directionX, directionZ) {
-  const desiredX = playerPosition.x + directionX * CAMERA_DIST;
-  const desiredZ = playerPosition.z + directionZ * CAMERA_DIST;
+  const distance = outdoorPose ? 1.8 : CAMERA_DIST;
+  const desiredX = playerPosition.x + directionX * distance;
+  const desiredZ = playerPosition.z + directionZ * distance;
   let nearestEntry = 1;
 
-  cameraOccluderBoxes.forEach((box) => {
+  const occluders = outdoorPose ? investigationRoom.walls : cameraOccluderBoxes;
+  occluders.forEach((box) => {
     const entry = segmentBoxEntryTime(
       playerPosition.x,
       playerPosition.z,
@@ -1684,7 +1719,7 @@ function allowedCameraDistance(playerPosition, directionX, directionZ) {
     if (entry !== null && entry < nearestEntry) nearestEntry = entry;
   });
 
-  return Math.max(CAMERA_MIN_DIST, CAMERA_DIST * nearestEntry - CAMERA_WALL_GAP);
+  return Math.max(outdoorPose ? 0.12 : CAMERA_MIN_DIST, distance * nearestEntry - CAMERA_WALL_GAP);
 }
 
 function updateCamera(dt) {
@@ -1697,11 +1732,153 @@ function updateCamera(dt) {
     : THREE.MathUtils.damp(currentCameraDistance, allowedDistance, 7, dt);
   const offsetX = directionX * currentCameraDistance;
   const offsetZ = directionZ * currentCameraDistance;
-  camera.position.set(p.x + offsetX, p.y + CAMERA_HEIGHT, p.z + offsetZ);
-  camera.lookAt(p.x, p.y + CAMERA_TARGET_HEIGHT, p.z);
+  camera.position.set(p.x + offsetX, p.y + (outdoorPose ? 1.61 : CAMERA_HEIGHT), p.z + offsetZ);
+  camera.lookAt(p.x, p.y + (outdoorPose ? 1.22 : CAMERA_TARGET_HEIGHT), p.z);
   renderer.domElement.dataset.cameraDistance = currentCameraDistance.toFixed(3);
-  renderer.domElement.dataset.cameraCollisionActive = String(currentCameraDistance < CAMERA_DIST - 0.01);
+  const collisionThreshold = outdoorPose ? 1.8 - CAMERA_WALL_GAP : CAMERA_DIST;
+  renderer.domElement.dataset.cameraCollisionActive = String(currentCameraDistance < collisionThreshold - 0.01);
 }
+
+// ---------- 事件現場・捜査メモ ----------
+const actionButton = document.getElementById("btn-touch-interact");
+const objective = document.getElementById("case-objective");
+const journalButton = document.getElementById("case-journal-button");
+const journal = document.getElementById("case-journal");
+const journalList = document.getElementById("case-journal-list");
+const fade = document.getElementById("scene-fade");
+const evidence = new Set();
+let transitioning = false;
+
+function inputPaused() {
+  return transitioning || journal.open;
+}
+
+function resetInput() {
+  Object.keys(keys).forEach((key) => { keys[key] = false; });
+  joyReset();
+  cameraPointer = null;
+  setAction(idleAction);
+}
+
+window.addEventListener("blur", resetInput);
+
+function distanceTo(target) {
+  return Math.hypot(target.x - player.position.x, target.z - player.position.z);
+}
+
+function nearestInteraction() {
+  if (!outdoorPose) {
+    return investigationEntrance && distanceTo(investigationEntrance) <= 1.1
+      ? { action: "enter", label: "入る" } : null;
+  }
+  if (distanceTo(investigationRoom.exit) <= 0.92) return { action: "exit", label: "外へ出る" };
+  let nearest = null;
+  let range = 1.1;
+  for (const clue of investigationRoom.clues) {
+    const distance = distanceTo(clue);
+    if (distance >= range) continue;
+    range = distance;
+    nearest = { action: "inspect", label: evidence.has(clue.id) ? "読み返す" : "調べる", clue };
+  }
+  return nearest;
+}
+
+function updateCaseHud() {
+  const count = evidence.size;
+  journalButton.textContent = `捜査メモ ${count}/3`;
+  renderer.domElement.dataset.caseLocation = outdoorPose ? "interior" : "street";
+  renderer.domElement.dataset.evidenceCount = String(count);
+  if (outdoorPose) {
+    objective.textContent = count === 3 ? "証拠を3件記録した。玄関から外へ出られる。" : "事件現場 · 光る目印を調べる";
+  } else if (count === 3) {
+    objective.textContent = "現場捜査完了 · 証拠3件を記録";
+  } else {
+    objective.textContent = "事件現場 · 開始地点の右後方にある金色の目印へ";
+  }
+}
+
+function updateActionButton() {
+  const label = nearestInteraction()?.label;
+  actionButton.hidden = !label || inputPaused();
+  if (label && actionButton.textContent !== label) actionButton.textContent = label;
+}
+
+function showJournal(selectedClue = null) {
+  resetInput();
+  journalList.replaceChildren();
+  const clues = investigationRoom?.clues.filter((clue) => evidence.has(clue.id)) ?? [];
+  if (clues.length === 0) {
+    const empty = document.createElement("p");
+    empty.textContent = "現場で調べた手がかりがここに記録されます。";
+    journalList.append(empty);
+  }
+  for (const clue of clues) {
+    const entry = document.createElement("article");
+    const title = document.createElement("h3");
+    const text = document.createElement("p");
+    title.textContent = clue.label;
+    text.textContent = clue.text;
+    entry.append(title, text);
+    journalList.append(entry);
+    entry.classList.toggle("selected-clue", clue === selectedClue);
+  }
+  journal.showModal();
+  journalList.querySelector(".selected-clue")?.scrollIntoView({ block: "nearest" });
+}
+
+function changeLocation(enter) {
+  if (enter && !investigationRoom) investigationRoom = createInvestigationRoom(THREE);
+  transitioning = true;
+  resetInput();
+  fade.classList.add("visible");
+  window.setTimeout(() => {
+    if (enter) {
+      outdoorPose = { position: player.position.clone(), yaw: cameraYaw, rotation: player.rotation.y };
+      investigationRoom.scene.add(player);
+      player.position.copy(investigationRoom.spawn);
+      player.rotation.y = Math.PI;
+      cameraYaw = 0;
+    } else {
+      scene.add(player);
+      player.position.copy(outdoorPose.position);
+      cameraYaw = outdoorPose.yaw;
+      player.rotation.y = outdoorPose.rotation;
+      outdoorPose = null;
+    }
+    currentCameraDistance = allowedCameraDistance(player.position, Math.sin(cameraYaw), Math.cos(cameraYaw));
+    updateCamera(0);
+    updatePlayerMovementDiagnostics();
+    updateCaseHud();
+    requestAnimationFrame(() => fade.classList.remove("visible"));
+    window.setTimeout(() => {
+      transitioning = false;
+      resetInput();
+    }, 180);
+  }, 180);
+}
+
+function interact() {
+  if (inputPaused() || visualQa.enabled) return;
+  const interaction = nearestInteraction();
+  if (!interaction) return;
+  if (interaction.clue) {
+    evidence.add(interaction.clue.id);
+    interaction.clue.marker.visible = false;
+    updateCaseHud();
+    showJournal(interaction.clue);
+  } else {
+    changeLocation(interaction.action === "enter");
+  }
+}
+
+document.addEventListener("keydown", (event) => {
+  if (event.key.toLowerCase() === "e" && !event.repeat) interact();
+});
+actionButton.addEventListener("click", interact);
+journalButton.addEventListener("click", () => {
+  if (!inputPaused()) showJournal();
+});
+updateCaseHud();
 
 // ---------- FPS表示 ----------
 const fpsEl = document.getElementById("fps");
@@ -1760,8 +1937,11 @@ function loop(now) {
   lastTime = now;
 
   if (!visualQa.enabled) {
-    updatePlayer(dt);
+    if (!inputPaused()) updatePlayer(dt);
     updateCamera(dt);
+    updateActionButton();
+    const marker = investigationEntrance?.marker;
+    if (marker && !outdoorPose) marker.rotation.y = now * 0.0015;
   } else {
     visualQa.applyFixedCamera();
   }
@@ -1771,7 +1951,7 @@ function loop(now) {
     lastSceneDiagnosticsBuildingCount = buildingsPlaced;
     updateSceneGraphDiagnostics();
   }
-  renderer.render(scene, camera);
+  renderer.render(outdoorPose ? investigationRoom.scene : scene, camera);
   visualQa.afterRender(now);
 
   frameCount++;
