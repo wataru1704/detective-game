@@ -1453,36 +1453,50 @@ let walkAction = null;
 let runAction = null;
 let currentAction = null;
 
-loader.load(
-  "assets/adventurer.glb",
-  (gltf) => {
-    const model = gltf.scene;
+const PLAYER_TARGET_HEIGHT = 1.4;
 
-    // 入口・車・街路設備との画面上の比率を優先し、従来1.75mの80%へ縮小する。
-    const PLAYER_TARGET_HEIGHT = 1.4;
-    const ADVENTURER_RIG_HEIGHT = 1.8085184492;
-    const CHAR_SCALE = PLAYER_TARGET_HEIGHT / ADVENTURER_RIG_HEIGHT;
-    renderer.domElement.dataset.playerTargetHeight = String(PLAYER_TARGET_HEIGHT);
-    model.scale.setScalar(CHAR_SCALE);
-    model.position.set(0, 0, 0); // Rootボーンが既に接地面(y=0)にある
+function installPlayerModel(gltf, legacy = false) {
+  const model = gltf.scene;
+  const clips = ["Idle", "Walk", "Run"].map((name) => THREE.AnimationClip.findByName(
+    gltf.animations, legacy ? `CharacterArmature|${name}` : name
+  ));
+  if (clips.some((clip) => !clip)) throw new Error("主人公の移動アニメーションが見つかりません");
 
+  if (legacy) {
+    model.scale.setScalar(PLAYER_TARGET_HEIGHT / 1.8085184492);
     styleDetective(THREE, model);
-    player.add(model);
+  } else {
+    // Measure the bind geometry. The animated skin matrices are not ready before the first render.
+    model.updateMatrixWorld(true);
+    const bounds = new THREE.Box3();
+    const meshBounds = new THREE.Box3();
+    model.traverse((object) => {
+      if (!object.isMesh) return;
+      object.geometry.computeBoundingBox();
+      bounds.union(meshBounds.copy(object.geometry.boundingBox).applyMatrix4(object.matrixWorld));
+      object.castShadow = true;
+      object.frustumCulled = false;
+    });
+    const scale = PLAYER_TARGET_HEIGHT / (bounds.max.y - bounds.min.y);
+    if (!Number.isFinite(scale) || scale <= 0) throw new Error("主人公モデルの寸法が無効です");
+    model.scale.setScalar(scale);
+    model.position.y = -bounds.min.y * scale;
+  }
+  renderer.domElement.dataset.playerTargetHeight = String(PLAYER_TARGET_HEIGHT);
+  renderer.domElement.dataset.playerModel = legacy ? "legacy" : "detective";
+  player.add(model);
+  PLAYER_RADIUS = 0.22 * (PLAYER_TARGET_HEIGHT / 1.8085184492) * 2;
 
-    PLAYER_RADIUS = 0.22 * CHAR_SCALE * 2; // 肩幅目安（見た目に合わせて後で微調整可）
+  mixer = new THREE.AnimationMixer(model);
+  [idleAction, walkAction, runAction] = clips.map((clip) => mixer.clipAction(clip));
+  setAction(idleAction);
+}
 
-    mixer = new THREE.AnimationMixer(model);
-    const clips = gltf.animations;
-    const walkClip = THREE.AnimationClip.findByName(clips, "CharacterArmature|Walk");
-    const idleClip = THREE.AnimationClip.findByName(clips, "CharacterArmature|Idle");
-    walkAction = mixer.clipAction(walkClip);
-    runAction = mixer.clipAction(THREE.AnimationClip.findByName(clips, "CharacterArmature|Run"));
-    idleAction = mixer.clipAction(idleClip);
-    setAction(idleAction);
-  },
-  undefined,
-  (err) => console.error("人型モデル読み込み失敗", err)
-);
+loader.loadAsync("assets/detective.glb").then((gltf) => installPlayerModel(gltf)).catch(async (error) => {
+  console.warn("主人公の新モデルを読み込めないため旧モデルを使用します", error);
+  const legacy = await loader.loadAsync("assets/adventurer.glb");
+  installPlayerModel(legacy, true);
+}).catch((error) => console.error("主人公の読み込みに失敗しました", error));
 
 function setAction(action) {
   if (!action || currentAction === action) return;

@@ -1,5 +1,12 @@
 # Third-party assets and inspiration
 
+## Ara 3D Gen / MakeHuman
+
+- Source: https://ara3dgen.com/app/
+- Export terms and asset license: https://github.com/TuriaArt/3d-gen-TU#licensing
+- MakeHuman core asset license: https://www.makehumancommunity.org/about/license.html
+- File used: assets/detective.glb. An original fictional character configured and exported from Ara 3D Gen, with MakeHuman CC0 data and the generator's Idle, Walk and Run clips. Textures were resized for the browser build.
+
 ## Quaternius Adventurer
 
 - Creator: Quaternius
