@@ -10,6 +10,7 @@ import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
 import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
 import { createRealisticRooftopEquipmentSystem, createRealisticStreetlightSystem } from "./realistic-infrastructure.js?v=20260822a";
 import { createInvestigationRoom, investigationLocations } from "./interior.js?v=2";
+import { createFootShadow, styleDetective } from "./detective-appearance.js?v=1";
 
 const scene = new THREE.Scene();
 
@@ -1435,6 +1436,8 @@ Array.from({ length: TOTAL_CITY_SLOTS }, (_, index) => index).forEach((idx) => {
 
 // ---------- プレイヤー（見た目は人型モデル、当たり判定・移動はplayer自体で扱う） ----------
 const player = new THREE.Object3D();
+const footShadow = createFootShadow(THREE);
+player.add(footShadow);
 const spawnX = -CELL_SIZE / 2;
 const spawnZ = ((gridRows - 1) / 2) * CELL_SIZE + 3.0;
 player.position.set(spawnX, groundHeightAt(spawnX, spawnZ), spawnZ);
@@ -1447,6 +1450,7 @@ const PLAYER_ROTATION_OFFSET = 0; // モデルの正面とatan2の基準がズ�
 let mixer = null;
 let idleAction = null;
 let walkAction = null;
+let runAction = null;
 let currentAction = null;
 
 loader.load(
@@ -1462,14 +1466,7 @@ loader.load(
     model.scale.setScalar(CHAR_SCALE);
     model.position.set(0, 0, 0); // Rootボーンが既に接地面(y=0)にある
 
-    // スキン付きメッシュはフラスタムカリングの判定を誤ることがあるため無効化しておく
-    model.traverse((o) => {
-      if (o.isMesh) {
-        o.frustumCulled = false;
-        o.castShadow = true;
-      }
-    });
-
+    styleDetective(THREE, model);
     player.add(model);
 
     PLAYER_RADIUS = 0.22 * CHAR_SCALE * 2; // 肩幅目安（見た目に合わせて後で微調整可）
@@ -1479,9 +1476,9 @@ loader.load(
     const walkClip = THREE.AnimationClip.findByName(clips, "CharacterArmature|Walk");
     const idleClip = THREE.AnimationClip.findByName(clips, "CharacterArmature|Idle");
     walkAction = mixer.clipAction(walkClip);
+    runAction = mixer.clipAction(THREE.AnimationClip.findByName(clips, "CharacterArmature|Run"));
     idleAction = mixer.clipAction(idleClip);
-    currentAction = idleAction;
-    idleAction.play();
+    setAction(idleAction);
   },
   undefined,
   (err) => console.error("人型モデル読み込み失敗", err)
@@ -1489,9 +1486,15 @@ loader.load(
 
 function setAction(action) {
   if (!action || currentAction === action) return;
-  if (currentAction) currentAction.fadeOut(0.2);
-  action.reset().fadeIn(0.2).play();
+  const phase = (currentAction === walkAction || currentAction === runAction) &&
+    (action === walkAction || action === runAction)
+    ? currentAction.time / currentAction.getClip().duration : 0;
+  if (currentAction) currentAction.fadeOut(0.16);
+  action.reset();
+  action.time = action.getClip().duration * phase;
+  action.fadeIn(0.16).play();
   currentAction = action;
+  renderer.domElement.dataset.playerAnimation = action.getClip().name.split("|").at(-1);
 }
 
 function isBlocked(x, z) {
@@ -1615,6 +1618,8 @@ function updatePlayer(dt) {
   let forwardInput = 0;
   let strafeInput = 0;
   const p = player.position;
+  const startX = p.x;
+  const startZ = p.z;
   p.y = playerGroundAt(p.x, p.z);
   if (keys.arrowup || keys.w) forwardInput += 1;
   if (keys.arrowdown || keys.s) forwardInput -= 1;
@@ -1669,8 +1674,16 @@ function updatePlayer(dt) {
   updatePlayerMovementDiagnostics();
 
   if (moved) {
-    player.rotation.y = Math.atan2(dx, dz) + PLAYER_ROTATION_OFFSET;
-    setAction(walkAction);
+    const stepX = p.x - startX;
+    const stepZ = p.z - startZ;
+    const targetYaw = Math.atan2(stepX, stepZ) + PLAYER_ROTATION_OFFSET;
+    const turn = targetYaw - player.rotation.y;
+    player.rotation.y += Math.atan2(Math.sin(turn), Math.cos(turn)) * (1 - Math.exp(-23 * dt));
+    const movementSpeed = Math.hypot(stepX, stepZ) / dt;
+    const running = !outdoorPose && movementSpeed > (currentAction === runAction ? 2.95 : 3.38);
+    const action = running ? runAction : walkAction;
+    if (action) action.setEffectiveTimeScale(THREE.MathUtils.clamp(movementSpeed / (running ? 4.1 : 1.85), 0.35, 1.45));
+    setAction(action);
   } else {
     setAction(idleAction);
   }
@@ -1975,6 +1988,11 @@ function loop(now) {
     visualQa.applyFixedCamera();
   }
   if (mixer) mixer.update(dt);
+  const { x, y, z } = player.position;
+  // 路面と歩道の境界では、影が段差の上に浮かないようにする。
+  footShadow.visible = Boolean(mixer) && (outdoorPose ||
+    (groundHeightAt(x - 0.31, z) === y && groundHeightAt(x + 0.31, z) === y &&
+      groundHeightAt(x, z - 0.31) === y && groundHeightAt(x, z + 0.31) === y));
   const buildingsPlaced = Number(renderer.domElement.dataset.buildingsPlaced || 0);
   if (visualQa.enabled && buildingsPlaced !== lastSceneDiagnosticsBuildingCount) {
     lastSceneDiagnosticsBuildingCount = buildingsPlaced;

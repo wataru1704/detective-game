@@ -1,5 +1,12 @@
 # Third-party assets and inspiration
 
+## Quaternius Adventurer
+
+- Creator: Quaternius
+- Source: https://poly.pizza/m/5EGWBMpuXq
+- License: Creative Commons Zero (CC0 1.0)
+- File used: assets/adventurer.glb. The game applies its own detective outfit materials while retaining the model's rig and animation clips.
+
 ## Kenney City Kit Suburban 2.0
 
 - Creator: Kenney
