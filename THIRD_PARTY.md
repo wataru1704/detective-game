@@ -5,7 +5,14 @@
 - Source: https://ara3dgen.com/app/
 - Export terms and asset license: https://github.com/TuriaArt/3d-gen-TU#licensing
 - MakeHuman core asset license: https://www.makehumancommunity.org/about/license.html
-- File used: assets/detective.glb. An original fictional character configured and exported from Ara 3D Gen, with MakeHuman CC0 data and the generator's Idle, Walk and Run clips. The face and fringe geometry, skin color map, surface finishes, and lower-body motion in the Run clip were refined after export. The skin color map retains its original resolution and the other textures are sized for the browser build.
+- File used: assets/detective.glb. The body, suit, skeleton and Idle, Walk and Run clips come from the character configured and exported from Ara 3D Gen with MakeHuman CC0 data. The lower-body motion in the Run clip was refined after export.
+
+## Mint East Asian Man Head
+
+- Creator: Mint
+- Source: https://mint.gg/free-3d-models/east-asian-man-head
+- License: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/)
+- File used: assets/detective.glb. The head mesh and its textures were fitted to the existing detective body and weighted to the existing skeleton.
 
 ## Quaternius Adventurer
 
