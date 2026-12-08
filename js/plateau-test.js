@@ -3,6 +3,7 @@ import { GLTFLoader } from "https://unpkg.com/three@0.160.0/examples/jsm/loaders
 import { createFootShadow } from "./detective-appearance.js?v=1";
 import { createInvestigationRoom, investigationLocations } from "./interior.js?v=2";
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
+import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
 
 const view = document.querySelector("#street-view");
 const status = document.querySelector("#status");
@@ -20,9 +21,9 @@ renderer.toneMappingExposure = 1.04;
 view.appendChild(renderer.domElement);
 const canvas = renderer.domElement;
 const street = new THREE.Scene();
-street.background = new THREE.Color(0x9eb7c6);
-street.fog = new THREE.FogExp2(0xa8bdc5, .010);
-street.add(new THREE.HemisphereLight(0xe8f0fa, 0x7c7261, 2.0));
+street.background = new THREE.Color(0xb0bec0);
+street.fog = new THREE.FogExp2(0xb0bec0, .015);
+street.add(new THREE.HemisphereLight(0xe8f0fa, 0x8b8171, 2.15));
 const sunlight = new THREE.DirectionalLight(0xffe1b6, 2.45);
 sunlight.position.set(22, 33, 24);
 sunlight.target.position.set(12, 0, -8);
@@ -45,15 +46,12 @@ window.addEventListener("resize", resize);
 const surfaces = createProceduralSurfaceMaps(THREE);
 const material = (color, roughness = .87, maps = {}) => new THREE.MeshStandardMaterial({ color, roughness, ...maps });
 const road = material(0x454949, .94, { ...surfaces.asphalt, normalScale: new THREE.Vector2(.38,.38) });
-const pavement = material(0x8c8a80, .88, surfaces.concrete);
+const pavement = material(0xb0aaa0, .88, surfaces.concrete);
 const edge = material(0xa59d8d);
 const paint = material(0xbab9ab, .95);
 const patch = material(0x3e4143);
 const metal = material(0x3d4946, .72);
 const concrete = material(0xb7ae9b);
-const planterSoil = material(0x494034);
-const bark = material(0x554337);
-const greenery = [0x465338, 0x526145, 0x5e704c].map(color => material(color));
 const unit = new THREE.BoxGeometry(1, 1, 1);
 
 function box(name, mat, x, y, z, w, h, d, parent = street) {
@@ -84,7 +82,48 @@ const sidewalks = [
 for (const [left, right, top, bottom] of sidewalks) {
   box("sidewalk", pavement, (left + right) / 2, .055, (top + bottom) / 2, right - left, .11, bottom - top);
 }
-for (const x of [8, 28.95]) box("curb", edge, x, .046, 1, .12, .10, 50);
+
+function surfacePattern(width,height,drawPattern) {
+  const image = document.createElement("canvas");
+  image.width = width;
+  image.height = height;
+  drawPattern(image.getContext("2d"));
+  const texture = new THREE.CanvasTexture(image);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  return texture;
+}
+
+const paving = surfacePattern(128,128,draw => {
+  draw.fillStyle = "#565957";
+  draw.fillRect(0,0,128,128);
+  for (let i=0; i<8; i++) {
+    for (let j=0; j<4; j++) {
+      const tone = 151+(i*19+j*13)%26;
+      draw.fillStyle = `rgb(${tone+3} ${tone+1} ${tone-5})`;
+      draw.fillRect(j*32+(i%2)*16-16,i*16,31,15);
+      if (i%2===0 && j===0) draw.fillRect(112,i*16,16,15);
+    }
+  }
+});
+const paverMaterial = material(0xc6c1b4,.91,{map:paving});
+for (const [left,right,top,bottom] of sidewalks) {
+  const tile = new THREE.PlaneGeometry(right-left,bottom-top);
+  tile.rotateX(-Math.PI/2);
+  const uv = tile.attributes.uv;
+  for (let i=0; i<uv.count; i++) uv.setXY(i,uv.getX(i)*(right-left)/1.4,uv.getY(i)*(bottom-top)/1.4);
+  const strip = new THREE.Mesh(tile,paverMaterial);
+  strip.position.set((left+right)/2,.111,(top+bottom)/2);
+  strip.receiveShadow = true;
+  street.add(strip);
+}
+
+for (const x of [8, 28.95]) {
+  for (const [from,to] of [[-24,-17.4],[-13.6,20.5],[24.5,26]]) {
+    box("curb",edge,x,.046,(from+to)/2,.12,.10,to-from);
+  }
+}
 for (const z of [-15.5, 22.5]) {
   for (let i = -2; i <= 2; i++) box("crosswalk", paint,18.47,.011,z+i*.69,20.6,.012,.36);
 }
@@ -111,7 +150,7 @@ function obstacle(x, z, width, length) {
 }
 
 const poleShape = new THREE.CylinderGeometry(.055, .08, 4.9, 10);
-for (const [x, z] of [[7.73,-10],[7.73,20],[29.38,-20],[29.38,10]]) {
+for (const [x, z] of [[7.83,-10],[7.83,20],[29.10,-20],[29.10,10]]) {
   const pole = new THREE.Mesh(poleShape, metal);
   pole.position.set(x, 2.56, z);
   pole.castShadow = true;
@@ -121,23 +160,46 @@ for (const [x, z] of [[7.73,-10],[7.73,20],[29.38,-20],[29.38,10]]) {
   box("lamp fitting", concrete, x+offset*1.55,4.94,z,.39,.13,.20);
   obstacle(x,z,.22,.22);
 }
-const leafShape = new THREE.IcosahedronGeometry(1, 2);
-for (const [x,z] of [[29.7,-9],[29.7,2],[29.7,18],[7.2,-19]]) {
-  box("planter", concrete,x,.33,z,1.15,.44,1.45).castShadow = true;
-  box("soil", planterSoil,x,.557,z,.94,.02,1.24);
-  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(.065,.10,2.45,9),bark);
-  trunk.position.set(x,1.59,z);
-  trunk.castShadow = true;
-  street.add(trunk);
-  for (const [i,dx,dy,dz] of [[0,-.40,0,0],[1,.31,.31,.12],[2,0,.58,-.25],[1,.05,-.16,.43]]) {
-    const crown = new THREE.Mesh(leafShape, greenery[i]);
-    crown.position.set(x+dx,2.85+dy,z+dz);
-    crown.scale.set(.78,.78,.74);
-    crown.castShadow = true;
-    street.add(crown);
+const trees = [[7.18,-19],[7.15,24.65],[30.0,-22],[30.12,20.2]];
+for (const [x,z] of trees) obstacle(x,z,.76,.76);
+
+const parking = [[10.2,-8],[26.8,2],[27.0,17]];
+for (const [x,z] of parking) obstacle(x,z,2.1,4.4);
+createRealisticStreetAssets({
+  THREE, scene:street, groundY:.11, vehiclePlacements:[],
+  vegetationPlacements:trees.map(([x,z]) => ({x,z})),
+});
+createRealisticStreetAssets({
+  THREE, scene:street, groundY:0,
+  vehiclePlacements:parking.map(([x,z],i) => ({ x,z,rotation:i===0 ? Math.PI : 0 })),
+  vegetationPlacements:[],
+});
+
+const tileWall = material(0xa9a097,.88,surfaces.concrete);
+const wallTrim = material(0x6d675e,.79);
+const glass = material(0x4b6169,.29);
+const mullion = material(0x59605d,.55);
+function streetFront(x,z,width,floors,direction,tone) {
+  const face = x+direction*.07;
+  box("street-level cladding",tone,face,floors*1.48,z,.16,floors*2.94,width).castShadow = true;
+  for (let floor=0; floor<floors; floor++) {
+    const y = floor*2.94;
+    box("floor edge",wallTrim,face+direction*.105,y+2.84,z,.15,.18,width+.05);
+    const bays = Math.floor(width/2.20);
+    for (let i=0; i<bays; i++) {
+      const offset = z-width/2+(i+.5)*width/bays;
+      const height = floor===0 ? 2.02 : 1.50;
+      box("window reveal",mullion,face+direction*.10,y+1.58,offset,.12,height,1.77);
+      box("window glass",glass,face+direction*.17,y+1.58,offset,.035,height-.12,1.63);
+      box("window division",mullion,face+direction*.20,y+1.58,offset,.045,height,.048);
+    }
   }
-  obstacle(x,z,1.15,1.45);
 }
+streetFront(5.79,3.80,5.1,2,1,tileWall);
+streetFront(5.72,14.30,3.1,2,1,tileWall);
+streetFront(5.80,-10.0,15.6,2,1,material(0x95816d));
+streetFront(31.26,-5.07,11.8,2,-1,material(0x9f9d91));
+streetFront(31.34,5.95,8.2,2,-1,material(0xaca492));
 
 function sign(text, color, width, height) {
   const image = document.createElement("canvas");
@@ -164,7 +226,9 @@ function sign(text, color, width, height) {
 
 const greenDoor = material(0x344a44);
 const windowGlass = material(0x536a6e,.23);
-box("office frontage",material(0xb1a894,.87,surfaces.concrete),5.94,1.57,10.37,.27,2.96,4.5).castShadow=true;
+box("office frontage",tileWall,5.94,1.57,10.0,.27,2.96,5.45).castShadow=true;
+box("office canopy",greenDoor,6.39,2.97,10,.95,.13,4.9).castShadow=true;
+box("canopy fascia",metal,6.88,2.92,10,.075,.24,4.91);
 for (const z of [8.76,11.65]) {
   box("storefront window frame",metal,6.10,1.48,z,.09,1.53,.84);
   box("storefront glazing",windowGlass,6.156,1.49,z,.034,1.40,.72);
@@ -220,6 +284,8 @@ let mixer;
 let actions;
 let current;
 const pedestrians = [];
+const pedestrianDirection = new THREE.Vector3();
+const pedestrianPoint = new THREE.Vector3();
 function play(name) {
   const next = actions.get(name);
   if (next===current) return;
@@ -405,11 +471,26 @@ function drawMap() {
   ctx.fill();
 }
 
-async function addPedestrian(loader, { model, x, from, to, speed, phase, height }) {
-  const { scene, animations } = await loader.loadAsync(`./assets/plateau-${model}.glb`);
-  const body = new THREE.Group();
-  body.add(scene);
-  street.add(body);
+function pedestrianRoute(x, from, to, radius) {
+  const route = new THREE.CurvePath();
+  const point = (x,z) => new THREE.Vector3(x,.11,z);
+  const line = (ax,az,bx,bz) => route.add(new THREE.LineCurve3(point(ax,az),point(bx,bz)));
+  const turn = (z,direction) => {
+    const left = point(x-radius,z);
+    const right = point(x+radius,z);
+    const start = direction>0 ? left : right;
+    const end = direction>0 ? right : left;
+    const reach = new THREE.Vector3(0,0,4*radius/3*direction);
+    route.add(new THREE.CubicBezierCurve3(start,start.clone().add(reach),end.clone().add(reach),end));
+  };
+  line(x-radius,from,x-radius,to);
+  turn(to,1);
+  line(x+radius,to,x+radius,from);
+  turn(from,-1);
+  return route;
+}
+
+function fitWalkingModel(scene,height) {
   scene.updateMatrixWorld(true);
   const bounds = new THREE.Box3();
   const meshBounds = new THREE.Box3();
@@ -423,24 +504,72 @@ async function addPedestrian(loader, { model, x, from, to, speed, phase, height 
   const scale = height/(bounds.max.y-bounds.min.y);
   scene.scale.setScalar(scale);
   scene.position.y = -bounds.min.y*scale;
+  return scale;
+}
+
+function inPlaceWalk(clip) {
+  const hips = clip.tracks.find(track => track.name.endsWith("Hips.position"));
+  if (!hips) throw new Error("The pedestrian walk clip has no hips translation.");
+  const values = hips.values;
+  const last = values.length-3;
+  const dx = values[last]-values[0];
+  const dz = values[last+2]-values[2];
+  const stride = Math.hypot(dx,dz);
+  if (!(stride>.1)) throw new Error("The pedestrian walk clip has no usable stride.");
+  const startX = values[0], startZ = values[2];
+  for (let index=0; index<hips.times.length; index++) {
+    const phase = hips.times[index]/clip.duration;
+    values[index*3] -= startX+dx*phase;
+    values[index*3+2] -= startZ+dz*phase;
+  }
+  return { stride, heading:Math.atan2(dx,dz) };
+}
+
+async function addPedestrian(loader, { model, x, from, to, radius, phase, height }) {
+  const { scene, animations } = await loader.loadAsync(`./assets/plateau-${model}.glb`);
+  const route = pedestrianRoute(x,from,to,radius);
+  const length = route.getLength();
+  for (let distance=0; distance<length; distance+=.15) {
+    const p = route.getPoint(distance/length);
+    if (blocked(p.x,p.z,.26) || floorHeight(p.x,p.z)!==.11) {
+      throw new Error(`Pedestrian route for ${model} leaves the clear sidewalk at ${p.x.toFixed(2)}, ${p.z.toFixed(2)}.`);
+    }
+  }
+  const clip = animations.find(clip => clip.name==="Walk");
+  if (!clip) throw new Error(`No pedestrian walk clip for ${model}.`);
+  const {stride,heading} = inPlaceWalk(clip);
+  const body = new THREE.Group();
+  body.name = model;
+  body.add(scene);
+  street.add(body);
+  body.add(createFootShadow(THREE));
+  const scale = fitWalkingModel(scene,height);
+  scene.rotation.y = -heading;
   const animation = new THREE.AnimationMixer(scene);
-  const walk = animation.clipAction(animations[0]);
-  walk.time = phase*animations[0].duration;
+  const walk = animation.clipAction(clip);
+  walk.time = phase*clip.duration;
   walk.play();
-  pedestrians.push({ body, animation, x, from, to, speed, distance: (to-from)*phase });
+  pedestrians.push({
+    body, animation, walk, route, length, pace:stride*scale/clip.duration,
+    distance: (to-from)*phase, straight:to-from,
+  });
   canvas.dataset.pedestrians = String(pedestrians.length);
 }
 
 function updatePedestrians(dt) {
   for (const pedestrian of pedestrians) {
-    const { body, animation, x, from, to, speed } = pedestrian;
-    const length = to-from;
-    pedestrian.distance = (pedestrian.distance+speed*dt)%(length*2);
-    const forward = pedestrian.distance < length;
-    const z = from+(forward ? pedestrian.distance : 2*length-pedestrian.distance);
-    body.position.set(x,.11,z);
-    const turn = (forward ? 0 : Math.PI)-body.rotation.y;
-    body.rotation.y += Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-12*dt));
+    const { body, animation, walk, route, length, pace, straight } = pedestrian;
+    const segment = pedestrian.distance%(length/2);
+    const easing = THREE.MathUtils.smoothstep(segment,straight-.65,straight)
+      + 1-THREE.MathUtils.smoothstep(segment,0,.65);
+    const motion = 1-.37*Math.min(1,easing);
+    pedestrian.distance = (pedestrian.distance+pace*motion*dt)%length;
+    const fraction = pedestrian.distance/length;
+    route.getPoint(fraction,pedestrianPoint);
+    body.position.copy(pedestrianPoint);
+    route.getTangent(fraction,pedestrianDirection);
+    body.rotation.y = Math.atan2(pedestrianDirection.x,pedestrianDirection.z);
+    walk.setEffectiveTimeScale(motion);
     animation.update(dt);
   }
 }
@@ -469,19 +598,7 @@ async function start() {
     }
   });
   const model=detective.scene;
-  model.updateMatrixWorld(true);
-  const modelBounds=new THREE.Box3();
-  const meshBounds=new THREE.Box3();
-  model.traverse(object=>{
-    if (!object.isMesh) return;
-    object.geometry.computeBoundingBox();
-    modelBounds.union(meshBounds.copy(object.geometry.boundingBox).applyMatrix4(object.matrixWorld));
-    object.castShadow=true;
-    object.frustumCulled=false;
-  });
-  const scale=1.4/(modelBounds.max.y-modelBounds.min.y);
-  model.scale.setScalar(scale);
-  model.position.y=-modelBounds.min.y*scale;
+  fitWalkingModel(model,1.4);
   player.add(model);
   mixer=new THREE.AnimationMixer(model);
   actions=new Map(detective.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
@@ -491,8 +608,8 @@ async function start() {
   canvas.dataset.location="street";
   status.textContent="金色の目印から事務所へ";
   Promise.all([
-    addPedestrian(loader, {model:"kenji",x:6.99,from:-7,to:6.9,speed:1.25,phase:.79,height:1.66}),
-    addPedestrian(loader, {model:"mei",x:30.54,from:-12,to:15,speed:1.13,phase:.70,height:1.56}),
+    addPedestrian(loader, {model:"kenji",x:7.00,from:-7,to:7.1,radius:.42,phase:.86,height:1.70}),
+    addPedestrian(loader, {model:"mei",x:30.12,from:-12,to:15,radius:.36,phase:.80,height:1.58}),
   ]).catch(error=>console.warn("通行人を読み込めませんでした",error));
   let previous=performance.now();
   let nextMap=0;
