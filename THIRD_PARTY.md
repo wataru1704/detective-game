@@ -5,7 +5,7 @@
 - Source: https://ara3dgen.com/app/
 - Export terms and asset license: https://github.com/TuriaArt/3d-gen-TU#licensing
 - MakeHuman core asset license: https://www.makehumancommunity.org/about/license.html
-- File used: assets/detective.glb. The body, suit, skeleton and Idle, Walk and Run clips come from the character configured and exported from Ara 3D Gen with MakeHuman CC0 data. The lower-body motion in the Run clip was refined after export.
+- File used: assets/detective.glb. The body, suit, skeleton and Idle, Walk and Run clips come from the character configured and exported from Ara 3D Gen with MakeHuman CC0 data. The arm poses in all three clips and the lower-body motion in the Run clip were refined after export.
 
 ## Mint East Asian Man Head
 
