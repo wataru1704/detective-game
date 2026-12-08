@@ -1492,7 +1492,7 @@ function installPlayerModel(gltf, legacy = false) {
   setAction(idleAction);
 }
 
-loader.loadAsync("assets/detective.glb?v=5").then((gltf) => installPlayerModel(gltf)).catch(async (error) => {
+loader.loadAsync("assets/detective.glb?v=6").then((gltf) => installPlayerModel(gltf)).catch(async (error) => {
   console.warn("主人公の新モデルを読み込めないため旧モデルを使用します", error);
   const legacy = await loader.loadAsync("assets/adventurer.glb");
   installPlayerModel(legacy, true);
