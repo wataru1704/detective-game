@@ -4,6 +4,7 @@ import { createFootShadow } from "./detective-appearance.js?v=1";
 import { createInvestigationRoom, investigationLocations } from "./interior.js?v=2";
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
 import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
+import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiStorefronts } from "./plateau-streetscape.js?v=1";
 
 const view = document.querySelector("#street-view");
 const status = document.querySelector("#status");
@@ -21,10 +22,10 @@ renderer.toneMappingExposure = 1.04;
 view.appendChild(renderer.domElement);
 const canvas = renderer.domElement;
 const street = new THREE.Scene();
-street.background = new THREE.Color(0xb0bec0);
-street.fog = new THREE.FogExp2(0xb0bec0, .015);
-street.add(new THREE.HemisphereLight(0xe8f0fa, 0x8b8171, 2.15));
-const sunlight = new THREE.DirectionalLight(0xffe1b6, 2.45);
+street.background = new THREE.Color(0xc4d5dc);
+street.fog = new THREE.FogExp2(0xc4d5dc, .011);
+street.add(new THREE.HemisphereLight(0xe0edfc, 0x8b8379, 1.85));
+const sunlight = new THREE.DirectionalLight(0xffe9cb, 2.55);
 sunlight.position.set(22, 33, 24);
 sunlight.target.position.set(12, 0, -8);
 sunlight.castShadow = true;
@@ -65,6 +66,7 @@ function box(name, mat, x, y, z, w, h, d, parent = street) {
 }
 
 const bounds = { left: -32, right: 61, top: -42, bottom: 27 };
+const playerHeight = 1.78;
 const office = { x: 6.16, z: 10, standX: 7.05, reach: 1.8 };
 const roomData = investigationLocations.get(45);
 let footprints = [];
@@ -96,15 +98,19 @@ function surfacePattern(width,height,drawPattern) {
 }
 
 const paving = surfacePattern(128,128,draw => {
-  draw.fillStyle = "#565957";
+  draw.fillStyle = "#74716a";
   draw.fillRect(0,0,128,128);
   for (let i=0; i<8; i++) {
     for (let j=0; j<4; j++) {
-      const tone = 151+(i*19+j*13)%26;
+      const tone = 157+(i*19+j*13)%18;
       draw.fillStyle = `rgb(${tone+3} ${tone+1} ${tone-5})`;
       draw.fillRect(j*32+(i%2)*16-16,i*16,31,15);
       if (i%2===0 && j===0) draw.fillRect(112,i*16,16,15);
     }
+  }
+  for (let i=0;i<1200;i++) {
+    draw.fillStyle = i%2 ? "#5c5c5229" : "#eee6d524";
+    draw.fillRect((i*71+i*i*3)%128,(i*41+i*i*7)%128,1,1);
   }
 });
 const paverMaterial = material(0xc6c1b4,.91,{map:paving});
@@ -118,16 +124,18 @@ for (const [left,right,top,bottom] of sidewalks) {
   strip.receiveShadow = true;
   street.add(strip);
 }
+addKannaiRoadDetail(THREE,street,material,surfacePattern);
 
 for (const x of [8, 28.95]) {
   for (const [from,to] of [[-24,-17.4],[-13.6,20.5],[24.5,26]]) {
     box("curb",edge,x,.046,(from+to)/2,.12,.10,to-from);
   }
 }
-for (const z of [-15.5, 22.5]) {
-  for (let i = -2; i <= 2; i++) box("crosswalk", paint,18.47,.011,z+i*.69,20.6,.012,.36);
+for (const x of [9.1,27.8]) {
+  for (const [start,end] of [[-39,-18],[-13,20],[25,34]]) {
+    box("road shoulder marking",paint,x,.008,(start+end)/2,.09,.009,end-start);
+  }
 }
-for (const x of [9.1,27.8]) box("road shoulder marking",paint,x,.008,2,.09,.009,34);
 for (let z = -37; z < 25; z += 5.6) {
   if (Math.abs(z + 15.5) < 3 || Math.abs(z - 22.5) < 3) continue;
   box("lane dash", paint, 18.5, .009, z, .12, .01, 2.65);
@@ -148,6 +156,8 @@ function obstacle(x, z, width, length) {
     [x+width/2,z+length/2],[x-width/2,z+length/2],
   ]);
 }
+addKannaiCrossings(THREE,street,material,surfacePattern,box,obstacle);
+addKannaiStorefronts(THREE,street,material,surfacePattern,box,obstacle);
 
 const poleShape = new THREE.CylinderGeometry(.055, .08, 4.9, 10);
 for (const [x, z] of [[7.83,-10],[7.83,20],[29.10,-20],[29.10,10]]) {
@@ -177,7 +187,21 @@ createRealisticStreetAssets({
 
 const tileWall = material(0xa9a097,.88,surfaces.concrete);
 const wallTrim = material(0x6d675e,.79);
-const glass = material(0x4b6169,.29);
+const glazing = surfacePattern(128,128,draw => {
+  const gradient = draw.createLinearGradient(0,5,95,128);
+  gradient.addColorStop(0,"#99b7c6");
+  gradient.addColorStop(.33,"#567682");
+  gradient.addColorStop(.58,"#4e6267");
+  gradient.addColorStop(1,"#313d40");
+  draw.fillStyle = gradient;
+  draw.fillRect(0,0,128,128);
+  draw.fillStyle = "#9cb3ae40";
+  draw.fillRect(8,79,112,4);
+  draw.fillRect(11,88,109,10);
+  draw.fillStyle = "#ced9d119";
+  draw.fillRect(12,18,5,102);
+});
+const glass = material(0xa3abb0,.28,{map:glazing});
 const mullion = material(0x59605d,.55);
 function streetFront(x,z,width,floors,direction,tone) {
   const face = x+direction*.07;
@@ -198,8 +222,6 @@ function streetFront(x,z,width,floors,direction,tone) {
 streetFront(5.79,3.80,5.1,2,1,tileWall);
 streetFront(5.72,14.30,3.1,2,1,tileWall);
 streetFront(5.80,-10.0,15.6,2,1,material(0x95816d));
-streetFront(31.26,-5.07,11.8,2,-1,material(0x9f9d91));
-streetFront(31.34,5.95,8.2,2,-1,material(0xaca492));
 
 function sign(text, color, width, height) {
   const image = document.createElement("canvas");
@@ -225,7 +247,7 @@ function sign(text, color, width, height) {
 }
 
 const greenDoor = material(0x344a44);
-const windowGlass = material(0x536a6e,.23);
+const windowGlass = material(0xb1b9b4,.24,{map:glazing});
 box("office frontage",tileWall,5.94,1.57,10.0,.27,2.96,5.45).castShadow=true;
 box("office canopy",greenDoor,6.39,2.97,10,.95,.13,4.9).castShadow=true;
 box("canopy fascia",metal,6.88,2.92,10,.075,.24,4.91);
@@ -283,6 +305,7 @@ street.add(player);
 let mixer;
 let actions;
 let current;
+let locomotion;
 const pedestrians = [];
 const pedestrianDirection = new THREE.Vector3();
 const pedestrianPoint = new THREE.Vector3();
@@ -342,16 +365,22 @@ function move(dt) {
   const run = !activeRoom && (held("ShiftLeft","ShiftRight") || joystick.length()>.88);
   let action = "Idle";
   if (moving) {
-    const step = (run ? 4.5 : activeRoom ? 1.9 : 2.4)*dt/Math.max(1,magnitude);
+    const gait = run ? locomotion.Run : locomotion.Walk;
+    const speed = gait.speed*(run ? 1.22 : activeRoom ? .91 : 1.18);
+    const step = speed*dt/Math.max(1,magnitude);
     const dx = (Math.cos(yaw)*x-Math.sin(yaw)*z)*step;
     const dz = (-Math.sin(yaw)*x-Math.cos(yaw)*z)*step;
     const oldX = player.position.x, oldZ = player.position.z;
     if (!blocked(oldX+dx,oldZ)) player.position.x += dx;
     if (!blocked(player.position.x,oldZ+dz)) player.position.z += dz;
-    if (Math.hypot(player.position.x-oldX,player.position.z-oldZ)>.0001) {
-      const angle = Math.atan2(dx,dz)-player.rotation.y;
+    const actualX = player.position.x-oldX;
+    const actualZ = player.position.z-oldZ;
+    const distance = Math.hypot(actualX,actualZ);
+    if (distance>.0001) {
+      const angle = Math.atan2(actualX,actualZ)-player.rotation.y;
       player.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-19*dt));
       action = run ? "Run" : "Walk";
+      actions.get(action).setEffectiveTimeScale(distance/(dt*gait.speed));
     }
   }
   player.position.y = THREE.MathUtils.damp(player.position.y,floorHeight(player.position.x,player.position.z),21,dt);
@@ -364,9 +393,9 @@ const orbit = new THREE.Vector3();
 const ray = new THREE.Raycaster();
 let buildings;
 function updateCamera(dt) {
-  look.copy(player.position).y += .99;
+  look.copy(player.position).y += playerHeight*.68;
   orbit.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
-  const length = activeRoom ? 2.4 : 3.65;
+  const length = activeRoom ? 2.5 : 3.85;
   let allowed = length;
   if (activeRoom) {
     for (let position=.22; position<=length; position+=.13) {
@@ -507,15 +536,15 @@ function fitWalkingModel(scene,height) {
   return scale;
 }
 
-function inPlaceWalk(clip) {
+function extractStride(clip) {
   const hips = clip.tracks.find(track => track.name.endsWith("Hips.position"));
-  if (!hips) throw new Error("The pedestrian walk clip has no hips translation.");
+  if (!hips) throw new Error(`The ${clip.name} clip has no hips translation.`);
   const values = hips.values;
   const last = values.length-3;
   const dx = values[last]-values[0];
   const dz = values[last+2]-values[2];
   const stride = Math.hypot(dx,dz);
-  if (!(stride>.1)) throw new Error("The pedestrian walk clip has no usable stride.");
+  if (!(stride>.1)) throw new Error(`The ${clip.name} clip has no usable stride.`);
   const startX = values[0], startZ = values[2];
   for (let index=0; index<hips.times.length; index++) {
     const phase = hips.times[index]/clip.duration;
@@ -537,7 +566,7 @@ async function addPedestrian(loader, { model, x, from, to, radius, phase, height
   }
   const clip = animations.find(clip => clip.name==="Walk");
   if (!clip) throw new Error(`No pedestrian walk clip for ${model}.`);
-  const {stride,heading} = inPlaceWalk(clip);
+  const {stride,heading} = extractStride(clip);
   const body = new THREE.Group();
   body.name = model;
   body.add(scene);
@@ -576,9 +605,10 @@ function updatePedestrians(dt) {
 
 async function start() {
   const loader=new GLTFLoader();
-  const [city, detective]=await Promise.all([loader.loadAsync("./assets/plateau-kannai.glb"),loader.loadAsync("./assets/detective.glb?v=7")]);
+  const [city, detective]=await Promise.all([loader.loadAsync("./assets/plateau-kannai.glb"),loader.loadAsync("./assets/plateau-protagonist.glb")]);
   buildings=city.scene;
   footprints=city.parser.json.extras.buildings;
+  canvas.dataset.refinedFacades = String(addKannaiFacades(THREE,street,footprints,material,surfacePattern));
   outdoorSolids=[...footprints,...streetFurniture].map(points=>{
     const x=points.map(point=>point[0]), z=points.map(point=>point[1]);
     return {points,left:Math.min(...x),right:Math.max(...x),top:Math.min(...z),bottom:Math.max(...z)};
@@ -592,14 +622,21 @@ async function start() {
       // Survey textures already contain shadows from the time of capture.
       finish.emissiveMap=finish.map;
       finish.emissive.setHex(0xffffff);
-      finish.emissiveIntensity=.77;
+      finish.emissiveIntensity=.43;
     } else {
       object.receiveShadow = true;
     }
   });
   const model=detective.scene;
-  fitWalkingModel(model,1.4);
+  const modelScale=fitWalkingModel(model,playerHeight);
+  locomotion=Object.fromEntries(["Walk","Run"].map(name=>{
+    const clip=THREE.AnimationClip.findByName(detective.animations,name);
+    const {stride,heading}=extractStride(clip);
+    return [name,{speed:stride*modelScale/clip.duration,heading}];
+  }));
+  model.rotation.y=-locomotion.Walk.heading;
   player.add(model);
+  canvas.dataset.playerHeight=String(playerHeight);
   mixer=new THREE.AnimationMixer(model);
   actions=new Map(detective.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
   play("Idle");
@@ -609,7 +646,8 @@ async function start() {
   status.textContent="金色の目印から事務所へ";
   Promise.all([
     addPedestrian(loader, {model:"kenji",x:7.00,from:-7,to:7.1,radius:.42,phase:.86,height:1.70}),
-    addPedestrian(loader, {model:"mei",x:30.12,from:-12,to:15,radius:.36,phase:.80,height:1.58}),
+    addPedestrian(loader, {model:"mei",x:30.03,from:-12,to:15,radius:.36,phase:.80,height:1.58}),
+    addPedestrian(loader, {model:"mia",x:6.98,from:12.65,to:19.2,radius:.34,phase:.54,height:1.66}),
   ]).catch(error=>console.warn("通行人を読み込めませんでした",error));
   let previous=performance.now();
   let nextMap=0;
