@@ -1,0 +1,100 @@
+:root {
+  color-scheme: dark;
+  font: 14px system-ui, sans-serif;
+  color: #f7f5ec;
+  background: #819aa5;
+  --panel: #172725ea;
+  --edge: #c0dec635;
+  --muted: #c4d0c4;
+  --gold: #f4ca75;
+}
+* { box-sizing: border-box; }
+body { margin: 0; overflow: hidden; }
+#street-view, .hud { position: fixed; inset: 0; }
+#street-view canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.hud { pointer-events: none; }
+.location, .navigation, .controls, .source {
+  position: absolute;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  box-shadow: 0 8px 24px #11252346;
+}
+.location {
+  top: max(22px, env(safe-area-inset-top));
+  left: max(22px, env(safe-area-inset-left));
+  padding: 16px 20px 15px;
+  min-width: 230px;
+  border-radius: 4px;
+  border-left: 3px solid var(--gold);
+}
+.area { margin: 0 0 2px; color: var(--gold); font-size: 12px; letter-spacing: .18em; }
+h1 { margin: 0; font-size: 25px; letter-spacing: .05em; }
+#status { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+.navigation {
+  top: max(22px, env(safe-area-inset-top));
+  right: max(22px, env(safe-area-inset-right));
+  width: 142px;
+  padding: 7px;
+  border-radius: 4px;
+}
+#map { display: block; width: 100%; border-radius: 2px; opacity: .93; }
+.map-key { display: flex; justify-content: space-evenly; gap: 6px; padding: 6px 0 1px; font-size: 10px; color: var(--muted); }
+.map-key i { display: inline-block; margin-right: 1px; width: 6px; height: 6px; border-radius: 50%; background: #c6f2e1; }
+.map-key span + span i { background: var(--gold); }
+.controls, .source { bottom: max(18px, env(safe-area-inset-bottom)); border-radius: 4px; font-size: 12px; padding: 8px 11px; }
+.controls { left: max(22px, env(safe-area-inset-left)); display: flex; gap: 14px; color: var(--muted); }
+.source { right: max(22px, env(safe-area-inset-right)); color: var(--muted); font-size: 10px; }
+a, button { pointer-events: auto; }
+a { color: inherit; text-underline-offset: 3px; }
+.controls a { color: #f6edcd; }
+.touch, .stick { display: none; }
+#interact {
+  position: absolute;
+  left: 50%; bottom: 14%;
+  transform: translateX(-50%);
+  color: #172523;
+  background: var(--gold);
+  border: 1px solid #fff2c5;
+  border-radius: 3px;
+  padding: 11px 20px;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 5px 25px #101d1a55;
+}
+dialog {
+  width: min(410px, calc(100vw - 35px));
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  color: inherit;
+  background: #192825;
+  padding: 20px;
+}
+dialog::backdrop { background: #0b1514a8; }
+dialog h2 { margin: 0; }
+dialog p { line-height: 1.75; }
+dialog button { font: inherit; padding: 6px 14px; cursor: pointer; }
+@media (pointer: coarse), (max-width: 700px) {
+  .location { top: 12px; left: max(12px, env(safe-area-inset-left)); min-width: 0; padding: 9px 12px; }
+  h1 { font-size: 19px; }
+  .area { font-size: 10px; }
+  #status { margin-top: 4px; font-size: 11px; }
+  .navigation { width: 94px; top: 12px; right: max(12px, env(safe-area-inset-right)); padding: 4px; }
+  .map-key { font-size: 9px; gap: 3px; }
+  .keyboard { display: none; }
+  .touch { display: inline; }
+  .controls { bottom: max(9px, env(safe-area-inset-bottom)); left: max(12px, env(safe-area-inset-left)); gap: 9px; padding: 4px 6px; font-size: 9px; }
+  .source { right: max(12px, env(safe-area-inset-right)); bottom: max(9px, env(safe-area-inset-bottom)); padding: 4px 6px; font-size: 9px; }
+  .stick {
+    display: grid; place-items: center; position: absolute;
+    left: max(18px, env(safe-area-inset-left)); bottom: 42px; width: 104px; height: 104px;
+    border-radius: 50%; background: #13282387; border: 1px solid #edf5dd80;
+    pointer-events: auto; touch-action: none;
+  }
+  .stick span { width: 41px; height: 41px; border-radius: 50%; background: #e4e8cfb8; pointer-events: none; }
+  #interact { bottom: 54px; right: max(18px, env(safe-area-inset-right)); left: auto; transform: none; }
+}
+@media (max-width: 440px) {
+  .controls { bottom: 27px; }
+  .stick { bottom: 56px; }
+}
