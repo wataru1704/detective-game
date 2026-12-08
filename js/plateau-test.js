@@ -6,7 +6,7 @@ import { createInvestigationRoom, investigationLocations } from "./interior.js?v
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
 import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
 import { lengthenRunningStride } from "./plateau-running.js?v=1";
-import { createActionPose } from "./plateau-actions.js?v=2";
+import { createActionPose } from "./plateau-actions.js?v=3";
 import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiRoofDetails, addKannaiSideStreet, addKannaiStorefronts, finishSurveyMaterials } from "./plateau-streetscape.js?v=4";
 
 const view = document.querySelector("#street-view");
@@ -641,7 +641,7 @@ function updateCamera(dt) {
   }
   cameraDistance = allowed<length && allowed<cameraDistance ? allowed : THREE.MathUtils.damp(cameraDistance,allowed,11,dt);
   camera.position.copy(look).addScaledVector(orbit,cameraDistance);
-  const shoulder=.74*aimBlend*Math.min(1,cameraDistance/length);
+  const shoulder=.85*aimBlend*Math.min(1,cameraDistance/length);
   const lateralX=Math.cos(yaw), lateralZ=-Math.sin(yaw);
   let safeShoulder=shoulder;
   for (let shift=.09;shift<=shoulder+.09;shift+=.09) {
