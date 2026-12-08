@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>刑事ゲーム | 関内街区の試作</title>
+  <link rel="stylesheet" href="./plateau-test.css">
+  <script type="importmap">
+    { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <main id="street-view" aria-label="関内の街区を歩ける3Dビュー"></main>
+  <div class="hud">
+    <header class="location">
+      <p class="area">横浜・関内</p>
+      <h1>事務所周辺</h1>
+      <p id="status" role="status">街区と主人公を読み込み中…</p>
+    </header>
+    <aside class="navigation" aria-label="街区マップ">
+      <canvas id="map" width="250" height="260" aria-label="現在地と事務所"></canvas>
+      <div class="map-key"><span><i></i> 現在地</span><span><i></i> 事務所</span></div>
+    </aside>
+    <div class="controls">
+      <span class="keyboard">WASD / 矢印で移動　Shiftで走る　ドラッグで視点　Eで操作</span>
+      <span class="touch">スティックで移動　画面ドラッグで視点</span>
+      <a href="./3d-test.html">既存の3D版へ</a>
+    </div>
+    <div id="stick" class="stick" aria-label="移動スティック"><span></span></div>
+    <button type="button" id="interact" hidden>入る</button>
+    <footer class="source">
+      <a href="https://www.geospatial.jp/ckan/dataset/plateau-14100-yokohama-shi-2024" target="_blank" rel="noopener">出典・PLATEAU 横浜市2024年度 建築物モデル</a>を加工
+      <a href="./plateau-credits.txt">通行人素材</a>
+    </footer>
+  </div>
+  <dialog id="evidence">
+    <form method="dialog">
+      <h2 id="clue-title"></h2>
+      <p id="clue-text"></p>
+      <button>閉じる</button>
+    </form>
+  </dialog>
+  <script type="module" src="./js/plateau-test.js"></script>
+</body>
+</html>
