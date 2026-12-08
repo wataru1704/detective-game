@@ -194,7 +194,7 @@ function drawElevation(draw, specification) {
   }
 }
 
-export function addKannaiFacades(THREE,scene,footprints,material,surfacePattern) {
+export function addKannaiFacades(THREE,scene,footprints,material,surfacePattern,insideFootprint) {
   const facades=surveyedElevations(footprints);
   const authored=new Set(elevations);
   const balconyMatrices=[];
@@ -232,7 +232,14 @@ export function addKannaiFacades(THREE,scene,footprints,material,surfacePattern)
         for (let column=0;column<facade.bays;column++) {
           const t=(column+.5)/facade.bays;
           ledge.position.set(ax+dx*t+nx*.27,facade.base+facade.rise*(floor+.18),az+dz*t+nz*.27);
-          ledge.scale.set(bay*(facade.window+.08),.13,.46);
+          const span=bay*(facade.window+.08);
+          const obstructed=[-.5,0,.5].some(u=>{
+            const px=ax+dx*t+nx*.50+dx/length*span*u;
+            const pz=az+dz*t+nz*.50+dz/length*span*u;
+            return footprints.some((other,index)=>index!==facade.building && insideFootprint(px,pz,other,.12));
+          });
+          if (obstructed) continue;
+          ledge.scale.set(span,.13,.46);
           ledge.updateMatrix();
           balconyMatrices.push(ledge.matrix.clone());
         }

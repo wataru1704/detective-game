@@ -47,7 +47,17 @@ h1 { margin: 0; font-size: 25px; letter-spacing: .05em; }
 a, button { pointer-events: auto; }
 a { color: inherit; text-underline-offset: 3px; }
 .controls a { color: #f6edcd; }
-.touch, .stick { display: none; }
+.touch, .stick, .touch-actions { display: none; }
+#reticle {
+  position: absolute; left: 50%; top: 50%; width: 24px; height: 24px;
+  transform: translate(-50%, -50%);
+  filter: drop-shadow(0 1px 2px #020503);
+}
+#reticle::before, #reticle::after, #reticle span { content: ""; position: absolute; }
+#reticle::before { left: 0; right: 0; top: 11px; height: 2px; background: linear-gradient(90deg,#fff 29%,transparent 29% 71%,#fff 71%); }
+#reticle::after { top: 0; bottom: 0; left: 11px; width: 2px; background: linear-gradient(#fff 29%,transparent 29% 71%,#fff 71%); }
+#reticle span { inset: 11px; background: #fff; border-radius: 50%; }
+#reticle[data-hit] span { background: #ffd78c; box-shadow: 0 0 0 3px #ffcf7794; }
 #interact {
   position: absolute;
   left: 50%; bottom: 14%;
@@ -92,7 +102,17 @@ dialog button { font: inherit; padding: 6px 14px; cursor: pointer; }
     pointer-events: auto; touch-action: none;
   }
   .stick span { width: 41px; height: 41px; border-radius: 50%; background: #e4e8cfb8; pointer-events: none; }
-  #interact { bottom: 54px; right: max(18px, env(safe-area-inset-right)); left: auto; transform: none; }
+  .touch-actions {
+    position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(47px, calc(env(safe-area-inset-bottom) + 34px));
+    display: grid; grid-template-columns: repeat(2,minmax(66px,auto)); gap: 8px;
+  }
+  .touch-actions button {
+    min-height: 43px; padding: 5px 8px; border: 1px solid #edf5dd80;
+    border-radius: 5px; color: #fff; background: #132823d4; font: 600 12px system-ui;
+    touch-action: manipulation;
+  }
+  .touch-actions button[aria-pressed="true"], #fire { background: #c79b52; color: #171f1a; }
+  #interact { bottom: max(150px, calc(env(safe-area-inset-bottom) + 128px)); right: max(18px, env(safe-area-inset-right)); left: auto; transform: none; }
 }
 @media (max-width: 440px) {
   .controls { bottom: 27px; }
