@@ -1,5 +1,60 @@
 import * as THREE from "three";
 
+// Exterior shapes for a fictional game prop. Coordinates are local to the
+// character rig and used only for rendering.
+function createSidearmProp(material) {
+  const prop=new THREE.Group();
+  prop.name="Fictional sidearm";
+  const shell=material(0x353f49,.32,{metalness:.31});
+  const edge=material(0x5c6873,.39,{metalness:.26});
+  const inset=material(0x161d22,.63);
+  const grip=material(0x2e353a,.84);
+  const marker=material(0xd9d5a8,.46);
+
+  function profile(points,width,bevel,finish,x=0) {
+    const shape=new THREE.Shape();
+    points.forEach(([z,y],i)=>i ? shape.lineTo(-z,y) : shape.moveTo(-z,y));
+    shape.closePath();
+    const form=new THREE.ExtrudeGeometry(shape,{depth:width,bevelEnabled:bevel>0,bevelThickness:bevel,bevelSize:bevel,bevelSegments:2,steps:1});
+    form.translate(0,0,-width/2);
+    form.rotateY(Math.PI/2);
+    const mesh=new THREE.Mesh(form,finish);
+    mesh.position.x=x;
+    prop.add(mesh);
+    return mesh;
+  }
+
+  profile([[-.056,.036],[-.042,.055],[.133,.055],[.163,.043],[.163,.019],[.152,.008],[-.045,.008]],
+    .040,.0035,[shell,edge]);
+  profile([[-.057,.009],[.140,.009],[.126,-.012],[.074,-.017],[.060,-.028],[.021,-.031],
+    [-.007,-.109],[-.065,-.113],[-.072,-.101],[-.043,-.018]],.037,.003,[grip,shell]);
+  profile([[-.017,-.014],[.071,-.013],[.077,-.028],[.069,-.049],[.052,-.058],
+    [.002,-.058],[-.009,-.051],[-.002,-.043],[.049,-.043],[.060,-.036],[.060,-.026],[-.020,-.026]],
+    .028,.0018,grip);
+  profile([[-.067,-.104],[-.006,-.101],[-.010,-.118],[-.063,-.121]],.044,.002,inset);
+  for (const side of [-1,1]) {
+    profile([[-.044,-.026],[.002,-.030],[-.018,-.099],[-.057,-.104],[-.064,-.097]],
+      .0024,.0018,inset,side*.0215);
+    for (let i=0;i<6;i++) {
+      const z=-.036+i*.009;
+      profile([[z,.020],[z+.004,.020],[z+.012,.044],[z+.008,.044]],.0008,.0003,inset,side*.0237);
+    }
+    for (let i=0;i<5;i++) {
+      const y=-.047-i*.009;
+      profile([[-.055,y],[-.013-i*.003,y+.003],[-.014-i*.003,y-.001],[-.056,y-.004]],
+        .001,.0004,grip,side*.0242);
+    }
+  }
+  for (const [z,width] of [[.129,.014],[-.042,.023]]) {
+    profile([[z-.007,.053],[z-.004,.064],[z+.005,.064],[z+.008,.053]],width,.0017,inset);
+  }
+  profile([[.124,.062],[.131,.062],[.131,.065],[.124,.065]],.006,.0003,marker);
+  const frontAccent=new THREE.Mesh(new THREE.CircleGeometry(.011,20),inset);
+  frontAccent.position.set(0,.030,.167);
+  prop.add(frontAccent);
+  return prop;
+}
+
 export function createActionPose(model,player,material) {
   const bone=name=>{
     let result;
@@ -7,23 +62,18 @@ export function createActionPose(model,player,material) {
     return result;
   };
   const arms=["Right","Left"].map(side=>["Arm","ForeArm","Hand"].map(part=>bone(side+part)));
+  const fingers=["Right","Left"].map(side=>["Middle","Ring","Pinky","Index"].flatMap(finger=>
+    [1,2,3].map(segment=>({joint:bone(side+"Hand"+finger+segment),angle:(finger==="Index"?.46:.73)*(segment===1?.66:1)}))
+  ));
+  const fingerAxis=new THREE.Vector3(0,0,1);
   const hips=bone("Hips");
   const spine=bone("Spine");
   const legs=["Right","Left"].map(side=>["UpLeg","Leg","Foot"].map(part=>bone(side+part)));
-  const prop=new THREE.Group();
-  const dark=material(0x292e32,.39);
-  const top=material(0x454c52,.31);
-  for (const [finish,x,y,z,w,h,d] of [
-    [dark,0,0,.02,.09,.08,.24],[top,0,.045,.045,.084,.072,.26],
-    [dark,0,-.07,-.057,.076,.13,.080],[dark,0,-.035,.065,.064,.042,.098],
-  ]) {
-    const part=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),finish);
-    part.position.set(x,y,z);
-    prop.add(part);
-  }
+  const prop=createSidearmProp(material);
+  const flashOrigin=new THREE.Vector3(0,.030,.176);
   const flash=new THREE.Mesh(new THREE.OctahedronGeometry(.08),new THREE.MeshBasicMaterial({color:0xffd78a}));
-  flash.scale.set(.70,.70,2.1);
-  flash.position.set(0,.045,.226);
+  flash.scale.set(.38,.38,1.1);
+  flash.position.copy(flashOrigin);
   prop.add(flash);
   prop.visible=false;
   player.add(prop);
@@ -43,6 +93,10 @@ export function createActionPose(model,player,material) {
     if (!saved.has(joint)) saved.set(joint,{p:joint.position.clone(),q:joint.quaternion.clone()});
   }
   const world=joint=>joint.getWorldPosition(new THREE.Vector3());
+  const wristX=new THREE.Vector3(0,-.74,.67).normalize();
+  const wristY=new THREE.Vector3(0,-wristX.z,wristX.y);
+  const wristZ=new THREE.Vector3().crossVectors(wristX,wristY);
+  const wristPose=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(wristX,wristY,wristZ));
   function orient(joint,from,to,weight) {
     remember(joint);
     const delta=new THREE.Quaternion().setFromUnitVectors(from.normalize(),to.normalize());
@@ -99,12 +153,23 @@ export function createActionPose(model,player,material) {
     }
     if (aimWeight>.012) {
       const recoil=.033*(1-THREE.MathUtils.smoothstep(shotAge,0,.075));
-      const hand=new THREE.Vector3(-.155,1.36-.34*crouch+.40*Math.sin(pitch),.51-recoil);
+      const hand=new THREE.Vector3(-.205,1.38-.34*crouch+.40*Math.sin(pitch),.52-recoil);
       bend(arms[0],player.localToWorld(hand.clone()),player.localToWorld(new THREE.Vector3(-.38,.92,.17)),aimWeight);
-      bend(arms[1],player.localToWorld(hand.clone().add(new THREE.Vector3(.09,-.05,.035))),player.localToWorld(new THREE.Vector3(.32,.94,.13)),aimWeight);
+      bend(arms[1],player.localToWorld(hand.clone().add(new THREE.Vector3(.072,-.043,.075))),player.localToWorld(new THREE.Vector3(.32,.94,.13)),aimWeight);
+      const wrist=arms[0][2];
+      remember(wrist);
+      const worldPose=player.getWorldQuaternion(new THREE.Quaternion()).multiply(wristPose);
+      const localPose=wrist.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(worldPose);
+      wrist.quaternion.slerp(localPose,aimWeight);
+      for (const handFingers of fingers) {
+        for (const {joint,angle} of handFingers) {
+          remember(joint);
+          joint.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(fingerAxis,angle*aimWeight));
+        }
+      }
       prop.position.copy(player.worldToLocal(world(arms[0][2])));
-      prop.position.z+=.045;
       prop.rotation.set(-pitch,0,0);
+      prop.position.add(new THREE.Vector3(.012,.009,.073).applyEuler(prop.rotation));
     }
     prop.visible=aimWeight>.42;
     flash.visible=shotAge<.034;
@@ -115,7 +180,7 @@ export function createActionPose(model,player,material) {
     shotAge=0;
     scene.add(bolt,mark);
     prop.updateWorldMatrix(true,true);
-    const from=prop.localToWorld(new THREE.Vector3(0,.045,.21));
+    const from=prop.localToWorld(flashOrigin.clone());
     linePositions.setXYZ(0,from.x,from.y,from.z);
     linePositions.setXYZ(1,point.x,point.y,point.z);
     linePositions.needsUpdate=true;
