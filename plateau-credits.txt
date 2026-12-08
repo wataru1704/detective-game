@@ -6,8 +6,9 @@ https://www.geospatial.jp/ckan/dataset/plateau-14100-yokohama-shi-2024
 https://www.mlit.go.jp/plateau/site-policy/
 範囲を切り出し、座標・接地を調整し、素材を軽量化しています。道路、歩道と事務所はゲーム独自の配置です。
 
-通行人
-Microsoft Rocketbox と Avatar Studio の Kenji / Mei のメッシュ、テクスチャ、歩行データを軽量化して使用。
+人物
+Microsoft Rocketbox と Avatar Studio の James（主人公）、Kenji、Mei、Mia のメッシュ、テクスチャ、モーションを軽量化して使用。
+主人公の走行は Microsoft Rocketbox の m_run_neutral_01 を James の骨格に合わせて加工。
 https://github.com/microsoft/Microsoft-Rocketbox
 https://github.com/memoriesrohit/avatar-studio
 
