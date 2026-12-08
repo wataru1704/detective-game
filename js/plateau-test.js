@@ -4,7 +4,8 @@ import { createFootShadow } from "./detective-appearance.js?v=1";
 import { createInvestigationRoom, investigationLocations } from "./interior.js?v=2";
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
 import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
-import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiSideStreet, addKannaiStorefronts } from "./plateau-streetscape.js?v=2";
+import { lengthenRunningStride } from "./plateau-running.js?v=1";
+import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiRoofDetails, addKannaiSideStreet, addKannaiStorefronts, finishSurveyMaterials } from "./plateau-streetscape.js?v=3";
 
 const view = document.querySelector("#street-view");
 const status = document.querySelector("#status");
@@ -353,15 +354,21 @@ let mixer;
 let actions;
 let current;
 let locomotion;
-const pace = { outdoorWalk:1.40, indoorWalk:1.02, run:1.40 };
+let movementSpeed=0;
+const runningReach=1.24;
+const pace={ outdoorWalk:1.40, indoorWalk:1.02, run:1.34 };
 const pedestrians = [];
 const pedestrianDirection = new THREE.Vector3();
 const pedestrianPoint = new THREE.Vector3();
 function play(name) {
   const next = actions.get(name);
   if (next===current) return;
+  const previousName=current?.getClip().name;
+  const phase=previousName && previousName!=="Idle" && name!=="Idle" ? current.time/current.getClip().duration : 0;
   current?.fadeOut(.16);
-  next.reset().fadeIn(.16).play();
+  next.reset();
+  next.time=phase*next.getClip().duration;
+  next.fadeIn(.16).play();
   current = next;
   canvas.dataset.animation = name;
 }
@@ -414,8 +421,9 @@ function move(dt) {
   let action = "Idle";
   if (moving) {
     const gait = run ? locomotion.Run : locomotion.Walk;
-    const speed = gait.speed*(run ? pace.run : activeRoom ? pace.indoorWalk : pace.outdoorWalk);
-    const step = speed*dt/Math.max(1,magnitude);
+    const targetSpeed=gait.speed*(run ? pace.run : activeRoom ? pace.indoorWalk : pace.outdoorWalk);
+    movementSpeed=THREE.MathUtils.damp(movementSpeed,targetSpeed,13,dt);
+    const step = movementSpeed*dt/Math.max(1,magnitude);
     const dx = (Math.cos(yaw)*x-Math.sin(yaw)*z)*step;
     const dz = (-Math.sin(yaw)*x-Math.cos(yaw)*z)*step;
     const oldX = player.position.x, oldZ = player.position.z;
@@ -430,6 +438,8 @@ function move(dt) {
       action = run ? "Run" : "Walk";
       actions.get(action).setEffectiveTimeScale(distance/(dt*gait.speed));
     }
+  } else {
+    movementSpeed=0;
   }
   player.position.y = THREE.MathUtils.damp(player.position.y,floorHeight(player.position.x,player.position.z),21,dt);
   play(action);
@@ -662,25 +672,18 @@ async function start() {
     return {points,left:Math.min(...x),right:Math.max(...x),top:Math.min(...z),bottom:Math.max(...z)};
   });
   street.add(buildings);
-  buildings.traverse(object=>{
-    if (!object.isMesh) return;
-    object.castShadow = true;
-    const finish = object.material;
-    if (finish.map) {
-      // Survey textures already contain shadows from the time of capture.
-      finish.emissiveMap=finish.map;
-      finish.emissive.setHex(0xffffff);
-      finish.emissiveIntensity=.43;
-    } else {
-      object.receiveShadow = true;
-    }
-  });
+  buildings.updateMatrixWorld(true);
+  const roofAudit=addKannaiRoofDetails(THREE,street,buildings,footprints);
+  canvas.dataset.roofs=String(roofAudit.inspected);
+  canvas.dataset.rooftopFixtures=String(roofAudit.fixtures);
+  finishSurveyMaterials(buildings,surfacePattern);
   const model=detective.scene;
   const modelScale=fitWalkingModel(model,playerHeight);
   locomotion=Object.fromEntries(["Walk","Run"].map(name=>{
     const clip=THREE.AnimationClip.findByName(detective.animations,name);
     const {stride,heading}=extractStride(clip);
-    return [name,{speed:stride*modelScale/clip.duration,heading}];
+    if (name==="Run") lengthenRunningStride(model,clip,heading,runningReach);
+    return [name,{speed:stride*modelScale/clip.duration*(name==="Run" ? runningReach : 1),heading}];
   }));
   model.rotation.y=-locomotion.Walk.heading;
   player.add(model);
