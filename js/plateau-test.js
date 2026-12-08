@@ -4,7 +4,7 @@ import { createFootShadow } from "./detective-appearance.js?v=1";
 import { createInvestigationRoom, investigationLocations } from "./interior.js?v=2";
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
 import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
-import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiStorefronts } from "./plateau-streetscape.js?v=1";
+import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiSideStreet, addKannaiStorefronts } from "./plateau-streetscape.js?v=2";
 
 const view = document.querySelector("#street-view");
 const status = document.querySelector("#status");
@@ -24,6 +24,52 @@ const canvas = renderer.domElement;
 const street = new THREE.Scene();
 street.background = new THREE.Color(0xc4d5dc);
 street.fog = new THREE.FogExp2(0xc4d5dc, .011);
+const sky = new THREE.Mesh(new THREE.SphereGeometry(105,24,12),new THREE.ShaderMaterial({
+  side:THREE.BackSide, depthWrite:false, fog:false,
+  uniforms:{
+    horizon:{value:street.background},
+    zenith:{value:new THREE.Color(0x6c9bb8)},
+    cloud:{value:new THREE.Color(0xe3e9e9)},
+  },
+  vertexShader:`
+    varying vec3 skyDirection;
+    void main() {
+      skyDirection=position;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);
+    }
+  `,
+  fragmentShader:`
+    uniform vec3 horizon;
+    uniform vec3 zenith;
+    uniform vec3 cloud;
+    varying vec3 skyDirection;
+    float cloudSeed(vec2 cell) {
+      vec3 p=fract(vec3(cell.xyx)*0.1031);
+      p+=dot(p,p.yzx+33.33);
+      return fract((p.x+p.y)*p.z);
+    }
+    float cloudNoise(vec2 point) {
+      vec2 cell=floor(point), local=fract(point);
+      local=local*local*(3.0-2.0*local);
+      float bottom=mix(cloudSeed(cell),cloudSeed(cell+vec2(1.0,0.0)),local.x);
+      float top=mix(cloudSeed(cell+vec2(0.0,1.0)),cloudSeed(cell+vec2(1.0,1.0)),local.x);
+      return mix(bottom,top,local.y);
+    }
+    void main() {
+      vec3 ray=normalize(skyDirection);
+      float altitude=smoothstep(0.0,0.55,ray.y);
+      vec3 color=mix(horizon,zenith,altitude);
+      vec2 air=ray.xz*vec2(1.7,3.9)/(0.17+max(ray.y,0.0));
+      float wisps=cloudNoise(air)*0.62+cloudNoise(air*2.2+2.8)*0.25+cloudNoise(air*5.1)*0.13;
+      float haze=smoothstep(0.49,0.73,wisps)*smoothstep(0.04,0.24,ray.y)*0.61;
+      gl_FragColor=vec4(mix(color,cloud,haze),1.0);
+      #include <colorspace_fragment>
+    }
+  `,
+}));
+sky.renderOrder=-10;
+sky.frustumCulled=false;
+street.add(sky);
 street.add(new THREE.HemisphereLight(0xe0edfc, 0x8b8379, 1.85));
 const sunlight = new THREE.DirectionalLight(0xffe9cb, 2.55);
 sunlight.position.set(22, 33, 24);
@@ -158,6 +204,7 @@ function obstacle(x, z, width, length) {
 }
 addKannaiCrossings(THREE,street,material,surfacePattern,box,obstacle);
 addKannaiStorefronts(THREE,street,material,surfacePattern,box,obstacle);
+addKannaiSideStreet(THREE,street,material,surfacePattern,box,obstacle,surfaces.asphalt);
 
 const poleShape = new THREE.CylinderGeometry(.055, .08, 4.9, 10);
 for (const [x, z] of [[7.83,-10],[7.83,20],[29.10,-20],[29.10,10]]) {
@@ -170,7 +217,7 @@ for (const [x, z] of [[7.83,-10],[7.83,20],[29.10,-20],[29.10,10]]) {
   box("lamp fitting", concrete, x+offset*1.55,4.94,z,.39,.13,.20);
   obstacle(x,z,.22,.22);
 }
-const trees = [[7.18,-19],[7.15,24.65],[30.0,-22],[30.12,20.2]];
+const trees = [[7.18,-19],[7.15,24.65],[30.0,-22],[30.12,20.2],[39.45,14.93],[51.30,14.94],[-15.5,22.38],[-7.85,22.40]];
 for (const [x,z] of trees) obstacle(x,z,.76,.76);
 
 const parking = [[10.2,-8],[26.8,2],[27.0,17]];
@@ -306,6 +353,7 @@ let mixer;
 let actions;
 let current;
 let locomotion;
+const pace = { outdoorWalk:1.40, indoorWalk:1.02, run:1.40 };
 const pedestrians = [];
 const pedestrianDirection = new THREE.Vector3();
 const pedestrianPoint = new THREE.Vector3();
@@ -366,7 +414,7 @@ function move(dt) {
   let action = "Idle";
   if (moving) {
     const gait = run ? locomotion.Run : locomotion.Walk;
-    const speed = gait.speed*(run ? 1.22 : activeRoom ? .91 : 1.18);
+    const speed = gait.speed*(run ? pace.run : activeRoom ? pace.indoorWalk : pace.outdoorWalk);
     const step = speed*dt/Math.max(1,magnitude);
     const dx = (Math.cos(yaw)*x-Math.sin(yaw)*z)*step;
     const dz = (-Math.sin(yaw)*x-Math.cos(yaw)*z)*step;
@@ -652,11 +700,15 @@ async function start() {
   let previous=performance.now();
   let nextMap=0;
   renderer.setAnimationLoop(now=>{
-    const dt=Math.min(.05,(now-previous)/1000);
+    const dt=Math.max(0,Math.min(.125,(now-previous)/1000));
     previous=now;
-    move(dt);
-    mixer.update(dt);
-    if (!activeRoom) updatePedestrians(dt);
+    const steps=Math.max(1,Math.ceil(dt/.033));
+    const step=dt/steps;
+    for (let i=0;i<steps;i++) {
+      move(step);
+      mixer.update(step);
+      if (!activeRoom) updatePedestrians(step);
+    }
     officeMarker.rotation.y=now*.0015;
     updateCamera(dt);
     updateInteraction();
@@ -665,6 +717,7 @@ async function start() {
       nextMap=now+80;
       canvas.dataset.position=[player.position.x.toFixed(2),player.position.z.toFixed(2)].join(",");
     }
+    sky.position.copy(camera.position);
     renderer.render(activeRoom ? room.scene : street,camera);
   });
 }
