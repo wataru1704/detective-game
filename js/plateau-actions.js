@@ -36,7 +36,7 @@ export function createActionPose(model,player,material) {
   bolt.userData.shotEffect=true;
   const mark=new THREE.Mesh(new THREE.SphereGeometry(.04,8,6),new THREE.MeshBasicMaterial({color:0xffb64d}));
   mark.userData.shotEffect=true;
-  let time=0;
+  let shotAge=Infinity;
   let aimWeight=0;
   const saved=new Map();
   function remember(joint) {
@@ -74,7 +74,7 @@ export function createActionPose(model,player,material) {
     saved.clear();
   }
   function update(dt,{crouch,jump,aim,pitch}) {
-    time=Math.max(0,time-dt);
+    shotAge+=dt;
     aimWeight=THREE.MathUtils.damp(aimWeight,Number(aim),18,dt);
     player.updateMatrixWorld(true);
     if (crouch>.002 || jump>.002) {
@@ -98,7 +98,7 @@ export function createActionPose(model,player,material) {
       spine.updateWorldMatrix(false,true);
     }
     if (aimWeight>.012) {
-      const recoil=time>.09 ? (time-.09)*.55 : 0;
+      const recoil=.033*(1-THREE.MathUtils.smoothstep(shotAge,0,.075));
       const hand=new THREE.Vector3(-.155,1.36-.34*crouch+.40*Math.sin(pitch),.51-recoil);
       bend(arms[0],player.localToWorld(hand.clone()),player.localToWorld(new THREE.Vector3(-.38,.92,.17)),aimWeight);
       bend(arms[1],player.localToWorld(hand.clone().add(new THREE.Vector3(.09,-.05,.035))),player.localToWorld(new THREE.Vector3(.32,.94,.13)),aimWeight);
@@ -107,12 +107,12 @@ export function createActionPose(model,player,material) {
       prop.rotation.set(-pitch,0,0);
     }
     prop.visible=aimWeight>.42;
-    flash.visible=time>.095;
-    bolt.visible=time>.055;
-    mark.visible=mark.userData.hit && time>0;
+    flash.visible=shotAge<.034;
+    bolt.visible=shotAge<.055;
+    mark.visible=mark.userData.hit && shotAge<.095;
   }
   function fire(scene,point,hit) {
-    time=.15;
+    shotAge=0;
     scene.add(bolt,mark);
     prop.updateWorldMatrix(true,true);
     const from=prop.localToWorld(new THREE.Vector3(0,.045,.21));
@@ -121,6 +121,9 @@ export function createActionPose(model,player,material) {
     linePositions.needsUpdate=true;
     mark.position.copy(point);
     mark.userData.hit=hit;
+    flash.visible=true;
+    bolt.visible=true;
+    mark.visible=hit;
   }
   return {restore,update,fire};
 }

@@ -6,7 +6,7 @@ import { createInvestigationRoom, investigationLocations } from "./interior.js?v
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
 import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
 import { lengthenRunningStride } from "./plateau-running.js?v=1";
-import { createActionPose } from "./plateau-actions.js?v=1";
+import { createActionPose } from "./plateau-actions.js?v=2";
 import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiRoofDetails, addKannaiSideStreet, addKannaiStorefronts, finishSurveyMaterials } from "./plateau-streetscape.js?v=4";
 
 const view = document.querySelector("#street-view");
@@ -363,23 +363,27 @@ let mixer;
 let actions;
 let current;
 let locomotion;
-let movementSpeed=0;
+const moveVelocity=new THREE.Vector2();
+const moveTarget=new THREE.Vector2();
 let actionPose;
 let crouched=false;
 let crouchWeight=0;
 let aiming=false;
 let verticalSpeed=0;
 let jumpHeight=0;
-let queuedJump=false;
-let queuedShot=false;
+let jumpBuffer=0;
+let shotBuffer=0;
+let firePointer=null;
 let shots=0;
 let nextShot=0;
 const jumpSpeed=4.15;
+const jumpGravity=12.6;
+const shotInterval=135;
 const playerRadius=.24;
 const pedestrianRadius=.26;
 const actorClearance=playerRadius+pedestrianRadius;
 const runningReach=1.24;
-const pace={ outdoorWalk:1.40, indoorWalk:1.02, run:1.34 };
+const pace={ outdoorWalk:1.40, indoorWalk:1.02, run:1.34, aim:2.25, aimSprint:3.15, indoorAim:1.75 };
 const pedestrians = [];
 const pedestrianDirection = new THREE.Vector3();
 const pedestrianPoint = new THREE.Vector3();
@@ -405,21 +409,22 @@ function toggleCrouch() {
   canvas.dataset.crouched=String(crouched);
 }
 function jump() {
-  if (!actionPose || evidence.open || crouched || jumpHeight>0 || verticalSpeed>0) return;
-  queuedJump=true;
+  if (!actionPose || evidence.open || crouched) return;
+  if (jumpHeight===0 || verticalSpeed<0) jumpBuffer=.13;
 }
 function setAim(value) {
-  if (!actionPose) return;
+  if (!actionPose || aiming===value) return;
   aiming=value;
-  queuedShot=false;
+  shotBuffer=0;
+  firePointer=null;
   aimButton.setAttribute("aria-pressed",String(value));
   fireButton.hidden=!value;
   reticle.hidden=!value;
   if (!value) reticle.removeAttribute("data-hit");
   canvas.dataset.aiming=String(value);
-  if (value) pitch=0;
+  if (value) pitch=THREE.MathUtils.clamp(pitch,-.87,.87);
   else {
-    pitch=.19;
+    pitch=THREE.MathUtils.clamp(pitch,-.05,.75);
     if (document.pointerLockElement===canvas) document.exitPointerLock();
   }
 }
@@ -429,20 +434,44 @@ function toggleAim() {
   if (aiming && matchMedia("(pointer: fine)").matches) canvas.requestPointerLock?.()?.catch(()=>{});
 }
 function requestShot() {
-  if (aiming && !evidence.open) queuedShot=true;
+  if (aiming && !evidence.open) shotBuffer=performance.now()+shotInterval;
+}
+function beginFire(event) {
+  if (!aiming || evidence.open || event.button!==0 || firePointer!==null) return;
+  firePointer=event.pointerId;
+  requestShot();
+}
+function endFire(event) {
+  if (event.pointerId===firePointer) firePointer=null;
 }
 crouchButton.addEventListener("click",toggleCrouch);
-jumpButton.addEventListener("click",jump);
+jumpButton.addEventListener("pointerdown",event=>{
+  if (event.button!==0) return;
+  event.preventDefault();
+  jump();
+});
+jumpButton.addEventListener("click",event=>{ if (event.detail===0) jump(); });
 aimButton.addEventListener("click",toggleAim);
-fireButton.addEventListener("click",requestShot);
+fireButton.addEventListener("pointerdown",event=>{
+  beginFire(event);
+  if (firePointer===event.pointerId) fireButton.setPointerCapture(event.pointerId);
+});
+fireButton.addEventListener("lostpointercapture",endFire);
+fireButton.addEventListener("click",event=>{ if (event.detail===0) requestShot(); });
+window.addEventListener("pointerup",endFire);
+window.addEventListener("pointercancel",endFire);
+window.addEventListener("mouseup",event=>{
+  if (event.button===0 && !(event.buttons&1)) firePointer=null;
+});
 window.addEventListener("keydown", event => {
   if (evidence.open) return;
   if (moves.includes(event.code)) { event.preventDefault(); keys.add(event.code); }
-  if (event.code==="Space" && event.target===document.body) event.preventDefault();
+  const spaceJumps=event.code==="Space" && !event.target.closest?.("button,a");
+  if (spaceJumps) event.preventDefault();
   if (event.repeat) return;
   if (event.code==="KeyE") interact.click();
   if (event.code==="KeyC") toggleCrouch();
-  if (event.code==="Space" && !event.target.closest?.("button,a")) jump();
+  if (spaceJumps) jump();
   if (event.code==="KeyQ") toggleAim();
   if (event.code==="Escape") setAim(false);
 });
@@ -458,17 +487,34 @@ function steer(event) {
   joystick.set((event.clientX-rect.left-rect.width/2)/40, (rect.top+rect.height/2-event.clientY)/40).clampLength(0,1);
   stick.firstElementChild.style.transform = `translate(${40*joystick.x}px,${-40*joystick.y}px)`;
 }
-stick.addEventListener("pointerdown", event => { stick.setPointerCapture(event.pointerId); steer(event); });
-stick.addEventListener("pointermove", event => { if (stick.hasPointerCapture(event.pointerId)) steer(event); });
-stick.addEventListener("lostpointercapture", releaseStick);
-window.addEventListener("blur", () => { keys.clear(); releaseStick(); queuedJump=false; setAim(false); });
+let stickPointer=null;
+stick.addEventListener("pointerdown",event=>{
+  if (stickPointer!==null) return;
+  stickPointer=event.pointerId;
+  stick.setPointerCapture(event.pointerId);
+  steer(event);
+});
+stick.addEventListener("pointermove",event=>{ if (event.pointerId===stickPointer) steer(event); });
+stick.addEventListener("lostpointercapture",event=>{
+  if (event.pointerId!==stickPointer) return;
+  stickPointer=null;
+  releaseStick();
+});
+window.addEventListener("blur", () => {
+  keys.clear();
+  stickPointer=null;
+  releaseStick();
+  jumpBuffer=0;
+  moveVelocity.set(0,0);
+  setAim(false);
+});
 let yaw = .15;
 let pitch = .19;
 let drag;
 canvas.addEventListener("contextmenu", event=>event.preventDefault());
 canvas.addEventListener("pointerdown", event => {
   if (event.button===2) { toggleAim(); return; }
-  if (event.pointerType==="mouse" && aiming) { requestShot(); return; }
+  if (event.pointerType==="mouse" && aiming) { beginFire(event); return; }
   if (drag) return;
   canvas.setPointerCapture(event.pointerId);
   drag = event;
@@ -476,17 +522,17 @@ canvas.addEventListener("pointerdown", event => {
 canvas.addEventListener("pointermove", event => {
   if (document.pointerLockElement===canvas) {
     yaw-=event.movementX*.004;
-    pitch=THREE.MathUtils.clamp(pitch-event.movementY*.004,-.87,.87);
+    pitch=THREE.MathUtils.clamp(pitch+event.movementY*.004,-.87,.87);
     return;
   }
   if (aiming && event.pointerType==="mouse") {
     yaw-=event.movementX*.004;
-    pitch=THREE.MathUtils.clamp(pitch-event.movementY*.004,-.87,.87);
+    pitch=THREE.MathUtils.clamp(pitch+event.movementY*.004,-.87,.87);
     return;
   }
   if (!drag || drag.pointerId !== event.pointerId) return;
   yaw -= (event.clientX-drag.clientX)*.008;
-  pitch = THREE.MathUtils.clamp(pitch+(event.clientY-drag.clientY)*(aiming?-.006:.005),aiming?-.87:-.05,aiming?.87:.75);
+  pitch = THREE.MathUtils.clamp(pitch+(event.clientY-drag.clientY)*.005,aiming?-.87:-.05,aiming?.87:.75);
   drag = event;
 });
 canvas.addEventListener("lostpointercapture", () => { drag = null; });
@@ -508,41 +554,53 @@ function move(dt) {
   const x = Number(held("KeyD","ArrowRight"))-Number(held("KeyA","ArrowLeft"))+joystick.x;
   const z = Number(held("KeyW","ArrowUp"))-Number(held("KeyS","ArrowDown"))+joystick.y;
   const magnitude = Math.hypot(x,z);
-  const moving = !evidence.open && magnitude>.13;
-  const run = !activeRoom && !aiming && !crouched && (held("ShiftLeft","ShiftRight") || joystick.length()>.88);
-  let action = "Idle";
+  const moving=!evidence.open && magnitude>.13;
+  const sprint=!activeRoom && !crouched && (held("ShiftLeft","ShiftRight") || joystick.length()>.88);
+  const airborne=jumpHeight>0;
+  const gait=locomotion[sprint && !aiming ? "Run" : "Walk"];
+  let speed=gait.speed*(sprint && !aiming ? pace.run : activeRoom ? pace.indoorWalk : pace.outdoorWalk);
+  if (aiming) speed=activeRoom ? pace.indoorAim : sprint ? pace.aimSprint : pace.aim;
+  if (crouched) speed*=.53;
+  moveTarget.set(0,0);
   if (moving) {
-    const gait = run ? locomotion.Run : locomotion.Walk;
-    const modifier=crouched ? .53 : aiming ? .75 : 1;
-    const targetSpeed=modifier*gait.speed*(run ? pace.run : activeRoom ? pace.indoorWalk : pace.outdoorWalk);
-    movementSpeed=THREE.MathUtils.damp(movementSpeed,targetSpeed,13,dt);
-    const step = movementSpeed*dt/Math.max(1,magnitude);
-    const dx = (Math.cos(yaw)*x-Math.sin(yaw)*z)*step;
-    const dz = (-Math.sin(yaw)*x-Math.cos(yaw)*z)*step;
-    const oldX = player.position.x, oldZ = player.position.z;
-    if (canMoveTo(oldX+dx,oldZ)) player.position.x += dx;
-    if (canMoveTo(player.position.x,oldZ+dz)) player.position.z += dz;
-    const actualX = player.position.x-oldX;
-    const actualZ = player.position.z-oldZ;
-    const distance = Math.hypot(actualX,actualZ);
-    if (distance>.0001) {
-      const angle = Math.atan2(actualX,actualZ)-player.rotation.y;
-      if (!aiming) player.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-19*dt));
-      action = run ? "Run" : "Walk";
-      actions.get(action).setEffectiveTimeScale(distance/(dt*gait.speed));
-    }
-  } else {
-    movementSpeed=0;
+    const rate=speed/Math.max(1,magnitude);
+    moveTarget.set(Math.cos(yaw)*x-Math.sin(yaw)*z,-Math.sin(yaw)*x-Math.cos(yaw)*z).multiplyScalar(rate);
+    if (airborne) moveTarget.setLength(Math.max(moveVelocity.length(),moveTarget.length()));
+  }
+  if (!airborne || moving) {
+    const response=airborne ? 3.4 : moving ? 20 : 27;
+    moveVelocity.lerp(moveTarget,1-Math.exp(-response*dt));
+    if (!moving && moveVelocity.lengthSq()<.0025) moveVelocity.set(0,0);
+  }
+  if (evidence.open) moveVelocity.set(0,0);
+  const oldX=player.position.x,oldZ=player.position.z;
+  if (canMoveTo(oldX+moveVelocity.x*dt,oldZ)) player.position.x+=moveVelocity.x*dt;
+  else moveVelocity.x=0;
+  if (canMoveTo(player.position.x,oldZ+moveVelocity.y*dt)) player.position.z+=moveVelocity.y*dt;
+  else moveVelocity.y=0;
+  const dx=player.position.x-oldX,dz=player.position.z-oldZ;
+  const distance=Math.hypot(dx,dz);
+  let action = "Idle";
+  let cadence=1;
+  if (distance>.0001) {
+    const angle=Math.atan2(dx,dz)-player.rotation.y;
+    if (!aiming) player.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-24*dt));
+    action=sprint && !aiming ? "Run" : "Walk";
+    if (airborne && current.getClip().name!=="Idle") action=current.getClip().name;
+    const clipSpeed=locomotion[action].speed;
+    const backward=aiming && dx*Math.sin(yaw)+dz*Math.cos(yaw)>distance*.5;
+    cadence=(backward?-1:1)*distance/(dt*clipSpeed)*(airborne?.20:1);
   }
   if (aiming) player.rotation.y=yaw+Math.PI;
-  if (queuedJump) {
-    verticalSpeed=jumpSpeed;
-    queuedJump=false;
+  if (jumpBuffer>0 && !airborne && !crouched && !evidence.open) {
+    verticalSpeed=jumpSpeed+(sprint && !aiming ? .25 : 0);
+    jumpBuffer=0;
   }
+  jumpBuffer=Math.max(0,jumpBuffer-dt);
   const priorJump=jumpHeight;
   if (jumpHeight>0 || verticalSpeed>0) {
-    verticalSpeed-=12.6*dt;
-    jumpHeight=Math.max(0,jumpHeight+verticalSpeed*dt);
+    jumpHeight=Math.max(0,jumpHeight+(verticalSpeed-.5*jumpGravity*dt)*dt);
+    verticalSpeed-=jumpGravity*dt;
     if (jumpHeight===0) verticalSpeed=0;
   }
   if (Boolean(priorJump)!==Boolean(jumpHeight)) canvas.dataset.airborne=String(jumpHeight>0);
@@ -550,18 +608,22 @@ function move(dt) {
   player.position.y=ground+jumpHeight;
   playerShadow.position.y=shadowRestHeight-jumpHeight;
   play(action);
+  current.setEffectiveTimeScale(cadence);
 }
 
 let cameraDistance = 3.5;
+let aimBlend=0;
+let cameraShoulder=0;
 const look = new THREE.Vector3();
 const orbit = new THREE.Vector3();
 const ray = new THREE.Raycaster();
 let buildings;
 function updateCamera(dt) {
-  look.copy(player.position).y += playerHeight*(aiming?.78:.68)-.34*crouchWeight;
-  orbit.set(Math.sin(yaw)*Math.cos(pitch),aiming?-Math.sin(pitch):Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
-  const length = aiming ? (activeRoom?1.76:2.18) : activeRoom ? 2.5 : 3.85;
-  camera.fov=THREE.MathUtils.damp(camera.fov,aiming?43:52,14,dt);
+  aimBlend=THREE.MathUtils.damp(aimBlend,Number(aiming),23,dt);
+  look.copy(player.position).y+=playerHeight*(.68+.10*aimBlend)-.34*crouchWeight;
+  orbit.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
+  const length=activeRoom ? THREE.MathUtils.lerp(2.5,1.76,aimBlend) : THREE.MathUtils.lerp(3.85,2.18,aimBlend);
+  camera.fov=52-9*aimBlend;
   camera.updateProjectionMatrix();
   let allowed = length;
   if (activeRoom) {
@@ -579,13 +641,22 @@ function updateCamera(dt) {
   }
   cameraDistance = allowed<length && allowed<cameraDistance ? allowed : THREE.MathUtils.damp(cameraDistance,allowed,11,dt);
   camera.position.copy(look).addScaledVector(orbit,cameraDistance);
-  if (aiming) {
-    const shoulder=.74*Math.min(1,cameraDistance/length);
-    camera.position.x+=Math.cos(yaw)*shoulder;
-    camera.position.z-=Math.sin(yaw)*shoulder;
-    look.x+=Math.cos(yaw)*shoulder;
-    look.z-=Math.sin(yaw)*shoulder;
+  const shoulder=.74*aimBlend*Math.min(1,cameraDistance/length);
+  const lateralX=Math.cos(yaw), lateralZ=-Math.sin(yaw);
+  let safeShoulder=shoulder;
+  for (let shift=.09;shift<=shoulder+.09;shift+=.09) {
+    const probe=Math.min(shift,shoulder);
+    if (probe>0 && blocked(camera.position.x+lateralX*probe,camera.position.z+lateralZ*probe,.08)) {
+      safeShoulder=Math.max(0,shift-.09);
+      break;
+    }
   }
+  cameraShoulder=Math.min(safeShoulder,THREE.MathUtils.damp(cameraShoulder,safeShoulder,20,dt));
+  const shoulderX=lateralX*cameraShoulder,shoulderZ=lateralZ*cameraShoulder;
+  camera.position.x+=shoulderX;
+  camera.position.z+=shoulderZ;
+  look.x+=shoulderX;
+  look.z+=shoulderZ;
   camera.position.y = Math.max(.42,camera.position.y);
   camera.lookAt(look);
 }
@@ -594,10 +665,9 @@ const aimRay=new THREE.Raycaster();
 const center=new THREE.Vector2(0,0);
 function updateShot(now) {
   if (now>=nextShot) reticle.removeAttribute("data-hit");
-  if (!queuedShot) return;
-  queuedShot=false;
-  if (!aiming || now<nextShot) return;
-  nextShot=now+260;
+  if (!aiming || evidence.open || now<nextShot || (firePointer===null && now>=shotBuffer)) return;
+  shotBuffer=0;
+  nextShot=now+shotInterval;
   camera.updateMatrixWorld();
   aimRay.far=55;
   aimRay.setFromCamera(center,camera);
@@ -660,9 +730,10 @@ interact.addEventListener("click", () => {
     player.rotation.y=lastRotation;
     activeRoom=false;
   }
-  queuedJump=false;
+  jumpBuffer=0;
   jumpHeight=0;
   verticalSpeed=0;
+  moveVelocity.set(0,0);
   player.position.y=floorHeight(player.position.x,player.position.z);
   canvas.dataset.airborne="false";
   status.textContent = activeRoom ? `事務所 · 手がかり ${found.size} / 3` : "金色の目印から事務所へ";
@@ -892,7 +963,7 @@ async function start() {
     crouchWeight=THREE.MathUtils.damp(crouchWeight,Number(crouched),17,dt);
     officeMarker.rotation.y=now*.0015;
     updateCamera(dt);
-    actionPose.update(dt,{crouch:crouchWeight,jump:Math.min(1,jumpHeight/.45),aim:aiming,pitch});
+    actionPose.update(dt,{crouch:crouchWeight,jump:THREE.MathUtils.smoothstep(jumpHeight,0,.46),aim:aiming,pitch:-pitch});
     updateShot(now);
     updateInteraction();
     if (now>=nextMap) {
