@@ -1,17 +1,24 @@
 import * as THREE from "three";
 import { GLTFLoader } from "https://unpkg.com/three@0.160.0/examples/jsm/loaders/GLTFLoader.js";
+import { clone as cloneSkeleton } from "https://unpkg.com/three@0.160.0/examples/jsm/utils/SkeletonUtils.js";
 import { createFootShadow } from "./detective-appearance.js?v=1";
 import { createInvestigationRoom, investigationLocations } from "./interior.js?v=2";
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
 import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
 import { lengthenRunningStride } from "./plateau-running.js?v=1";
-import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiRoofDetails, addKannaiSideStreet, addKannaiStorefronts, finishSurveyMaterials } from "./plateau-streetscape.js?v=3";
+import { createActionPose } from "./plateau-actions.js?v=1";
+import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiRoofDetails, addKannaiSideStreet, addKannaiStorefronts, finishSurveyMaterials } from "./plateau-streetscape.js?v=4";
 
 const view = document.querySelector("#street-view");
 const status = document.querySelector("#status");
 const interact = document.querySelector("#interact");
 const evidence = document.querySelector("#evidence");
 const stick = document.querySelector("#stick");
+const reticle = document.querySelector("#reticle");
+const crouchButton = document.querySelector("#crouch");
+const jumpButton = document.querySelector("#jump");
+const aimButton = document.querySelector("#aim");
+const fireButton = document.querySelector("#fire");
 const map = document.querySelector("#map");
 const ctx = map.getContext("2d");
 const renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -126,7 +133,7 @@ box("asphalt", road, 8, -.075, 0, 190, .15, 185);
 const sidewalks = [
   [5.95, 8.00, -24, 26], [28.95, 31.1, -24, 26],
   [-32, 5.95, 21.45, 23.8], [-32, 5.95, -21.6, -19.25],
-  [31.1, 61, 13.65, 16], [31.1, 61, -16, -13.7],
+  [31.1, 61, 13.65, 16], [31.1, 61, -16, -13.55],
 ];
 for (const [left, right, top, bottom] of sidewalks) {
   box("sidewalk", pavement, (left + right) / 2, .055, (top + bottom) / 2, right - left, .11, bottom - top);
@@ -348,13 +355,29 @@ function blocked(x,z,radius=.24) {
 const player = new THREE.Group();
 player.position.set(9.25,0,15.4);
 player.rotation.y = Math.PI;
-player.add(createFootShadow(THREE));
+const playerShadow=createFootShadow(THREE);
+player.add(playerShadow);
+const shadowRestHeight=playerShadow.position.y;
 street.add(player);
 let mixer;
 let actions;
 let current;
 let locomotion;
 let movementSpeed=0;
+let actionPose;
+let crouched=false;
+let crouchWeight=0;
+let aiming=false;
+let verticalSpeed=0;
+let jumpHeight=0;
+let queuedJump=false;
+let queuedShot=false;
+let shots=0;
+let nextShot=0;
+const jumpSpeed=4.15;
+const playerRadius=.24;
+const pedestrianRadius=.26;
+const actorClearance=playerRadius+pedestrianRadius;
 const runningReach=1.24;
 const pace={ outdoorWalk:1.40, indoorWalk:1.02, run:1.34 };
 const pedestrians = [];
@@ -375,10 +398,53 @@ function play(name) {
 
 const keys = new Set();
 const moves = ["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","ShiftLeft","ShiftRight"];
+function toggleCrouch() {
+  if (!actionPose || evidence.open || jumpHeight>0) return;
+  crouched=!crouched;
+  crouchButton.setAttribute("aria-pressed",String(crouched));
+  canvas.dataset.crouched=String(crouched);
+}
+function jump() {
+  if (!actionPose || evidence.open || crouched || jumpHeight>0 || verticalSpeed>0) return;
+  queuedJump=true;
+}
+function setAim(value) {
+  if (!actionPose) return;
+  aiming=value;
+  queuedShot=false;
+  aimButton.setAttribute("aria-pressed",String(value));
+  fireButton.hidden=!value;
+  reticle.hidden=!value;
+  if (!value) reticle.removeAttribute("data-hit");
+  canvas.dataset.aiming=String(value);
+  if (value) pitch=0;
+  else {
+    pitch=.19;
+    if (document.pointerLockElement===canvas) document.exitPointerLock();
+  }
+}
+function toggleAim() {
+  if (!actionPose || evidence.open) return;
+  setAim(!aiming);
+  if (aiming && matchMedia("(pointer: fine)").matches) canvas.requestPointerLock?.()?.catch(()=>{});
+}
+function requestShot() {
+  if (aiming && !evidence.open) queuedShot=true;
+}
+crouchButton.addEventListener("click",toggleCrouch);
+jumpButton.addEventListener("click",jump);
+aimButton.addEventListener("click",toggleAim);
+fireButton.addEventListener("click",requestShot);
 window.addEventListener("keydown", event => {
   if (evidence.open) return;
   if (moves.includes(event.code)) { event.preventDefault(); keys.add(event.code); }
-  if (event.code==="KeyE" && !event.repeat) interact.click();
+  if (event.code==="Space" && event.target===document.body) event.preventDefault();
+  if (event.repeat) return;
+  if (event.code==="KeyE") interact.click();
+  if (event.code==="KeyC") toggleCrouch();
+  if (event.code==="Space" && !event.target.closest?.("button,a")) jump();
+  if (event.code==="KeyQ") toggleAim();
+  if (event.code==="Escape") setAim(false);
 });
 window.addEventListener("keyup", event => keys.delete(event.code));
 const joystick = new THREE.Vector2();
@@ -395,53 +461,94 @@ function steer(event) {
 stick.addEventListener("pointerdown", event => { stick.setPointerCapture(event.pointerId); steer(event); });
 stick.addEventListener("pointermove", event => { if (stick.hasPointerCapture(event.pointerId)) steer(event); });
 stick.addEventListener("lostpointercapture", releaseStick);
-window.addEventListener("blur", () => { keys.clear(); releaseStick(); });
+window.addEventListener("blur", () => { keys.clear(); releaseStick(); queuedJump=false; setAim(false); });
 let yaw = .15;
 let pitch = .19;
 let drag;
+canvas.addEventListener("contextmenu", event=>event.preventDefault());
 canvas.addEventListener("pointerdown", event => {
+  if (event.button===2) { toggleAim(); return; }
+  if (event.pointerType==="mouse" && aiming) { requestShot(); return; }
   if (drag) return;
   canvas.setPointerCapture(event.pointerId);
   drag = event;
 });
 canvas.addEventListener("pointermove", event => {
+  if (document.pointerLockElement===canvas) {
+    yaw-=event.movementX*.004;
+    pitch=THREE.MathUtils.clamp(pitch-event.movementY*.004,-.87,.87);
+    return;
+  }
+  if (aiming && event.pointerType==="mouse") {
+    yaw-=event.movementX*.004;
+    pitch=THREE.MathUtils.clamp(pitch-event.movementY*.004,-.87,.87);
+    return;
+  }
   if (!drag || drag.pointerId !== event.pointerId) return;
   yaw -= (event.clientX-drag.clientX)*.008;
-  pitch = THREE.MathUtils.clamp(pitch+(event.clientY-drag.clientY)*.005,-.05,.75);
+  pitch = THREE.MathUtils.clamp(pitch+(event.clientY-drag.clientY)*(aiming?-.006:.005),aiming?-.87:-.05,aiming?.87:.75);
   drag = event;
 });
 canvas.addEventListener("lostpointercapture", () => { drag = null; });
+document.addEventListener("pointerlockchange",()=>{
+  if (document.pointerLockElement!==canvas && aiming) setAim(false);
+});
+
+function canMoveTo(x,z) {
+  if (blocked(x,z,playerRadius)) return false;
+  if (activeRoom) return true;
+  return pedestrians.every(({body})=>{
+    const currentDistance=Math.hypot(player.position.x-body.position.x,player.position.z-body.position.z);
+    const nextDistance=Math.hypot(x-body.position.x,z-body.position.z);
+    return nextDistance>=actorClearance || nextDistance>currentDistance+.00001;
+  });
+}
 
 function move(dt) {
   const x = Number(held("KeyD","ArrowRight"))-Number(held("KeyA","ArrowLeft"))+joystick.x;
   const z = Number(held("KeyW","ArrowUp"))-Number(held("KeyS","ArrowDown"))+joystick.y;
   const magnitude = Math.hypot(x,z);
   const moving = !evidence.open && magnitude>.13;
-  const run = !activeRoom && (held("ShiftLeft","ShiftRight") || joystick.length()>.88);
+  const run = !activeRoom && !aiming && !crouched && (held("ShiftLeft","ShiftRight") || joystick.length()>.88);
   let action = "Idle";
   if (moving) {
     const gait = run ? locomotion.Run : locomotion.Walk;
-    const targetSpeed=gait.speed*(run ? pace.run : activeRoom ? pace.indoorWalk : pace.outdoorWalk);
+    const modifier=crouched ? .53 : aiming ? .75 : 1;
+    const targetSpeed=modifier*gait.speed*(run ? pace.run : activeRoom ? pace.indoorWalk : pace.outdoorWalk);
     movementSpeed=THREE.MathUtils.damp(movementSpeed,targetSpeed,13,dt);
     const step = movementSpeed*dt/Math.max(1,magnitude);
     const dx = (Math.cos(yaw)*x-Math.sin(yaw)*z)*step;
     const dz = (-Math.sin(yaw)*x-Math.cos(yaw)*z)*step;
     const oldX = player.position.x, oldZ = player.position.z;
-    if (!blocked(oldX+dx,oldZ)) player.position.x += dx;
-    if (!blocked(player.position.x,oldZ+dz)) player.position.z += dz;
+    if (canMoveTo(oldX+dx,oldZ)) player.position.x += dx;
+    if (canMoveTo(player.position.x,oldZ+dz)) player.position.z += dz;
     const actualX = player.position.x-oldX;
     const actualZ = player.position.z-oldZ;
     const distance = Math.hypot(actualX,actualZ);
     if (distance>.0001) {
       const angle = Math.atan2(actualX,actualZ)-player.rotation.y;
-      player.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-19*dt));
+      if (!aiming) player.rotation.y += Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-19*dt));
       action = run ? "Run" : "Walk";
       actions.get(action).setEffectiveTimeScale(distance/(dt*gait.speed));
     }
   } else {
     movementSpeed=0;
   }
-  player.position.y = THREE.MathUtils.damp(player.position.y,floorHeight(player.position.x,player.position.z),21,dt);
+  if (aiming) player.rotation.y=yaw+Math.PI;
+  if (queuedJump) {
+    verticalSpeed=jumpSpeed;
+    queuedJump=false;
+  }
+  const priorJump=jumpHeight;
+  if (jumpHeight>0 || verticalSpeed>0) {
+    verticalSpeed-=12.6*dt;
+    jumpHeight=Math.max(0,jumpHeight+verticalSpeed*dt);
+    if (jumpHeight===0) verticalSpeed=0;
+  }
+  if (Boolean(priorJump)!==Boolean(jumpHeight)) canvas.dataset.airborne=String(jumpHeight>0);
+  const ground=THREE.MathUtils.damp(player.position.y-priorJump,floorHeight(player.position.x,player.position.z),21,dt);
+  player.position.y=ground+jumpHeight;
+  playerShadow.position.y=shadowRestHeight-jumpHeight;
   play(action);
 }
 
@@ -451,9 +558,11 @@ const orbit = new THREE.Vector3();
 const ray = new THREE.Raycaster();
 let buildings;
 function updateCamera(dt) {
-  look.copy(player.position).y += playerHeight*.68;
-  orbit.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
-  const length = activeRoom ? 2.5 : 3.85;
+  look.copy(player.position).y += playerHeight*(aiming?.78:.68)-.34*crouchWeight;
+  orbit.set(Math.sin(yaw)*Math.cos(pitch),aiming?-Math.sin(pitch):Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
+  const length = aiming ? (activeRoom?1.76:2.18) : activeRoom ? 2.5 : 3.85;
+  camera.fov=THREE.MathUtils.damp(camera.fov,aiming?43:52,14,dt);
+  camera.updateProjectionMatrix();
   let allowed = length;
   if (activeRoom) {
     for (let position=.22; position<=length; position+=.13) {
@@ -468,10 +577,37 @@ function updateCamera(dt) {
     const hit = ray.intersectObject(buildings,true)[0];
     if (hit) allowed = Math.max(.45,hit.distance-.20);
   }
-  cameraDistance = allowed<cameraDistance ? allowed : THREE.MathUtils.damp(cameraDistance,allowed,9,dt);
+  cameraDistance = allowed<length && allowed<cameraDistance ? allowed : THREE.MathUtils.damp(cameraDistance,allowed,11,dt);
   camera.position.copy(look).addScaledVector(orbit,cameraDistance);
+  if (aiming) {
+    const shoulder=.74*Math.min(1,cameraDistance/length);
+    camera.position.x+=Math.cos(yaw)*shoulder;
+    camera.position.z-=Math.sin(yaw)*shoulder;
+    look.x+=Math.cos(yaw)*shoulder;
+    look.z-=Math.sin(yaw)*shoulder;
+  }
   camera.position.y = Math.max(.42,camera.position.y);
   camera.lookAt(look);
+}
+
+const aimRay=new THREE.Raycaster();
+const center=new THREE.Vector2(0,0);
+function updateShot(now) {
+  if (now>=nextShot) reticle.removeAttribute("data-hit");
+  if (!queuedShot) return;
+  queuedShot=false;
+  if (!aiming || now<nextShot) return;
+  nextShot=now+260;
+  camera.updateMatrixWorld();
+  aimRay.far=55;
+  aimRay.setFromCamera(center,camera);
+  const scene=activeRoom ? room.scene : street;
+  const targets=scene.children.filter(object=>object!==player && object!==sky && object.visible && !object.isLight);
+  const hit=aimRay.intersectObjects(targets,true).find(item=>item.object.isMesh && item.object.visible && !item.object.userData.shotEffect);
+  const point=hit?.point ?? aimRay.ray.at(aimRay.far,new THREE.Vector3());
+  actionPose.fire(scene,point,Boolean(hit));
+  reticle.toggleAttribute("data-hit",Boolean(hit));
+  canvas.dataset.shots=String(++shots);
 }
 
 const distanceTo = ({x,z}) => Math.hypot(player.position.x-x,player.position.z-z);
@@ -494,6 +630,7 @@ function updateInteraction() {
 
 interact.addEventListener("click", () => {
   if (!action || evidence.open) return;
+  setAim(false);
   if (action.type==="clue") {
     const {clue}=action;
     found.add(clue.id);
@@ -523,6 +660,11 @@ interact.addEventListener("click", () => {
     player.rotation.y=lastRotation;
     activeRoom=false;
   }
+  queuedJump=false;
+  jumpHeight=0;
+  verticalSpeed=0;
+  player.position.y=floorHeight(player.position.x,player.position.z);
+  canvas.dataset.airborne="false";
   status.textContent = activeRoom ? `事務所 · 手がかり ${found.size} / 3` : "金色の目印から事務所へ";
   canvas.dataset.location = activeRoom ? "office" : "street";
   updateInteraction();
@@ -558,22 +700,22 @@ function drawMap() {
   ctx.fill();
 }
 
-function pedestrianRoute(x, from, to, radius) {
+function pedestrianRoute(start,end,radius) {
   const route = new THREE.CurvePath();
-  const point = (x,z) => new THREE.Vector3(x,.11,z);
-  const line = (ax,az,bx,bz) => route.add(new THREE.LineCurve3(point(ax,az),point(bx,bz)));
-  const turn = (z,direction) => {
-    const left = point(x-radius,z);
-    const right = point(x+radius,z);
-    const start = direction>0 ? left : right;
-    const end = direction>0 ? right : left;
-    const reach = new THREE.Vector3(0,0,4*radius/3*direction);
-    route.add(new THREE.CubicBezierCurve3(start,start.clone().add(reach),end.clone().add(reach),end));
+  const a=new THREE.Vector3(start[0],.11,start[1]);
+  const b=new THREE.Vector3(end[0],.11,end[1]);
+  const heading=b.clone().sub(a).normalize();
+  const side=new THREE.Vector3(heading.z,0,-heading.x).multiplyScalar(radius);
+  const aLeft=a.clone().sub(side), aRight=a.clone().add(side);
+  const bLeft=b.clone().sub(side), bRight=b.clone().add(side);
+  const turn=(from,to,direction)=>{
+    const reach=heading.clone().multiplyScalar(direction*4*radius/3);
+    route.add(new THREE.CubicBezierCurve3(from,from.clone().add(reach),to.clone().add(reach),to));
   };
-  line(x-radius,from,x-radius,to);
-  turn(to,1);
-  line(x+radius,to,x+radius,from);
-  turn(from,-1);
+  route.add(new THREE.LineCurve3(aLeft,bLeft));
+  turn(bLeft,bRight,1);
+  route.add(new THREE.LineCurve3(bRight,aRight));
+  turn(aRight,aLeft,-1);
   return route;
 }
 
@@ -612,17 +754,22 @@ function extractStride(clip) {
   return { stride, heading:Math.atan2(dx,dz) };
 }
 
-async function addPedestrian(loader, { model, x, from, to, radius, phase, height }) {
-  const { scene, animations } = await loader.loadAsync(`./assets/plateau-${model}.glb`);
-  const route = pedestrianRoute(x,from,to,radius);
+function addPedestrian(source,{model,start,end,radius,phase,height,tint}) {
+  const scene=cloneSkeleton(source.scene);
+  if (tint) scene.traverse(mesh=>{
+    if (!mesh.isMesh || !mesh.name.startsWith("Outfit_original")) return;
+    mesh.material=mesh.material.clone();
+    mesh.material.color.setHex(tint);
+  });
+  const route = pedestrianRoute(start,end,radius);
   const length = route.getLength();
   for (let distance=0; distance<length; distance+=.15) {
     const p = route.getPoint(distance/length);
-    if (blocked(p.x,p.z,.26) || floorHeight(p.x,p.z)!==.11) {
+    if (blocked(p.x,p.z,pedestrianRadius) || floorHeight(p.x,p.z)!==.11) {
       throw new Error(`Pedestrian route for ${model} leaves the clear sidewalk at ${p.x.toFixed(2)}, ${p.z.toFixed(2)}.`);
     }
   }
-  const clip = animations.find(clip => clip.name==="Walk");
+  const clip = THREE.AnimationClip.findByName(source.animations,"Walk")?.clone();
   if (!clip) throw new Error(`No pedestrian walk clip for ${model}.`);
   const {stride,heading} = extractStride(clip);
   const body = new THREE.Group();
@@ -636,9 +783,12 @@ async function addPedestrian(loader, { model, x, from, to, radius, phase, height
   const walk = animation.clipAction(clip);
   walk.time = phase*clip.duration;
   walk.play();
+  const straight=route.curves[0].getLength();
+  const distance=straight*phase;
+  route.getPoint(distance/length,body.position);
   pedestrians.push({
     body, animation, walk, route, length, pace:stride*scale/clip.duration,
-    distance: (to-from)*phase, straight:to-from,
+    distance,straight,clearance:1,
   });
   canvas.dataset.pedestrians = String(pedestrians.length);
 }
@@ -649,7 +799,18 @@ function updatePedestrians(dt) {
     const segment = pedestrian.distance%(length/2);
     const easing = THREE.MathUtils.smoothstep(segment,straight-.65,straight)
       + 1-THREE.MathUtils.smoothstep(segment,0,.65);
-    const motion = 1-.37*Math.min(1,easing);
+    const naturalMotion=1-.37*Math.min(1,easing);
+    const next=(pedestrian.distance+pace*naturalMotion*dt)%length;
+    route.getPoint(next/length,pedestrianPoint);
+    const separation=(other,radius)=>{
+      const current=Math.hypot(body.position.x-other.x,body.position.z-other.z);
+      const next=Math.hypot(pedestrianPoint.x-other.x,pedestrianPoint.z-other.z);
+      return next>=current ? 1 : THREE.MathUtils.smoothstep(next,radius,radius+.36);
+    };
+    const clearance=Math.min(separation(player.position,actorClearance),...pedestrians.filter(other=>other!==pedestrian)
+      .map(other=>separation(other.body.position,pedestrianRadius*2)));
+    pedestrian.clearance=Math.min(clearance,THREE.MathUtils.damp(pedestrian.clearance,clearance,12,dt));
+    const motion=naturalMotion*pedestrian.clearance;
     pedestrian.distance = (pedestrian.distance+pace*motion*dt)%length;
     const fraction = pedestrian.distance/length;
     route.getPoint(fraction,pedestrianPoint);
@@ -663,10 +824,10 @@ function updatePedestrians(dt) {
 
 async function start() {
   const loader=new GLTFLoader();
-  const [city, detective]=await Promise.all([loader.loadAsync("./assets/plateau-kannai.glb"),loader.loadAsync("./assets/plateau-protagonist.glb")]);
+  const [city, detective]=await Promise.all([loader.loadAsync("./assets/plateau-kannai.glb?v=2"),loader.loadAsync("./assets/plateau-protagonist.glb")]);
   buildings=city.scene;
   footprints=city.parser.json.extras.buildings;
-  canvas.dataset.refinedFacades = String(addKannaiFacades(THREE,street,footprints,material,surfacePattern));
+  canvas.dataset.refinedFacades = String(addKannaiFacades(THREE,street,footprints,material,surfacePattern,insideFootprint));
   outdoorSolids=[...footprints,...streetFurniture].map(points=>{
     const x=points.map(point=>point[0]), z=points.map(point=>point[1]);
     return {points,left:Math.min(...x),right:Math.max(...x),top:Math.min(...z),bottom:Math.max(...z)};
@@ -690,21 +851,37 @@ async function start() {
   canvas.dataset.playerHeight=String(playerHeight);
   mixer=new THREE.AnimationMixer(model);
   actions=new Map(detective.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
+  actionPose=createActionPose(model,player,material);
+  canvas.dataset.crouched="false";
+  canvas.dataset.airborne="false";
+  canvas.dataset.aiming="false";
+  canvas.dataset.shots="0";
   play("Idle");
   buildMap();
   canvas.dataset.buildings=String(footprints.length);
   canvas.dataset.location="street";
   status.textContent="金色の目印から事務所へ";
-  Promise.all([
-    addPedestrian(loader, {model:"kenji",x:7.00,from:-7,to:7.1,radius:.42,phase:.86,height:1.70}),
-    addPedestrian(loader, {model:"mei",x:30.03,from:-12,to:15,radius:.36,phase:.80,height:1.58}),
-    addPedestrian(loader, {model:"mia",x:6.98,from:12.65,to:19.2,radius:.34,phase:.54,height:1.66}),
-  ]).catch(error=>console.warn("通行人を読み込めませんでした",error));
+  const routes=[
+    {model:"kenji",start:[7,-7],end:[7,7.1],radius:.42,phase:.86,height:1.70},
+    {model:"mei",start:[30.03,-12],end:[30.03,15],radius:.36,phase:.80,height:1.58},
+    {model:"mia",start:[6.98,12.65],end:[6.98,18.9],radius:.34,phase:.54,height:1.66},
+    {model:"kenji",start:[-28,22.93],end:[-17.1,22.93],radius:.31,phase:.30,height:1.75,tint:0x918981},
+    {model:"mei",start:[-14.2,23],end:[-9.35,23],radius:.29,phase:.72,height:1.62,tint:0x79a6a8},
+    {model:"mia",start:[32.45,14.60],end:[34.65,14.60],radius:.30,phase:.60,height:1.63,tint:0x9aa8b7},
+    {model:"kenji",start:[40.8,14.48],end:[47.1,14.48],radius:.30,phase:.30,height:1.73,tint:0x758592},
+    {model:"mia",start:[37,-13.95],end:[47.2,-13.95],radius:.27,phase:.55,height:1.57,tint:0xb5a47c},
+  ];
+  for (const model of new Set(routes.map(route=>route.model))) {
+    loader.loadAsync(`./assets/plateau-${model}.glb`).then(source=>{
+      for (const route of routes.filter(route=>route.model===model)) addPedestrian(source,route);
+    }).catch(error=>console.warn("通行人を読み込めませんでした",error));
+  }
   let previous=performance.now();
   let nextMap=0;
   renderer.setAnimationLoop(now=>{
     const dt=Math.max(0,Math.min(.125,(now-previous)/1000));
     previous=now;
+    actionPose.restore();
     const steps=Math.max(1,Math.ceil(dt/.033));
     const step=dt/steps;
     for (let i=0;i<steps;i++) {
@@ -712,8 +889,11 @@ async function start() {
       mixer.update(step);
       if (!activeRoom) updatePedestrians(step);
     }
+    crouchWeight=THREE.MathUtils.damp(crouchWeight,Number(crouched),17,dt);
     officeMarker.rotation.y=now*.0015;
     updateCamera(dt);
+    actionPose.update(dt,{crouch:crouchWeight,jump:Math.min(1,jumpHeight/.45),aim:aiming,pitch});
+    updateShot(now);
     updateInteraction();
     if (now>=nextMap) {
       drawMap();

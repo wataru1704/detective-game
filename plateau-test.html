@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>刑事ゲーム | 関内街区の試作</title>
-  <link rel="stylesheet" href="./plateau-test.css">
+  <link rel="stylesheet" href="./plateau-test.css?v=2">
   <script type="importmap">
     { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
   </script>
@@ -22,11 +22,18 @@
       <div class="map-key"><span><i></i> 現在地</span><span><i></i> 事務所</span></div>
     </aside>
     <div class="controls">
-      <span class="keyboard">WASD / 矢印で移動　Shiftで走る　ドラッグで視点　Eで操作</span>
+      <span class="keyboard">WASD 移動 · Shift 走る · C しゃがむ · Space ジャンプ<br>右クリック / Q 構える · 左クリック 発射 · E 調べる</span>
       <span class="touch">スティックで移動　画面ドラッグで視点</span>
       <a href="./3d-test.html">既存の3D版へ</a>
     </div>
     <div id="stick" class="stick" aria-label="移動スティック"><span></span></div>
+    <div id="reticle" aria-hidden="true" hidden><span></span></div>
+    <div class="touch-actions">
+      <button type="button" id="crouch" aria-pressed="false">しゃがむ</button>
+      <button type="button" id="jump">ジャンプ</button>
+      <button type="button" id="aim" aria-pressed="false">構える</button>
+      <button type="button" id="fire" hidden>発射</button>
+    </div>
     <button type="button" id="interact" hidden>入る</button>
     <footer class="source">
       <a href="https://www.geospatial.jp/ckan/dataset/plateau-14100-yokohama-shi-2024" target="_blank" rel="noopener">出典・PLATEAU 横浜市2024年度 建築物モデル</a>を加工
@@ -40,6 +47,6 @@
       <button>閉じる</button>
     </form>
   </dialog>
-  <script type="module" src="./js/plateau-test.js?v=5"></script>
+  <script type="module" src="./js/plateau-test.js?v=6"></script>
 </body>
 </html>
