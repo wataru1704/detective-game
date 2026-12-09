@@ -16,7 +16,7 @@ const elevations = [
   { building:6, edge:0, base:.4, rise:3.46, floors:6, bays:9, palette:paleTile, window:.67 },
   { building:6, edge:5, base:.4, rise:3.33, floors:9, bays:6, palette:paleTile, window:.67 },
   { building:6, edge:4, base:.4, rise:3.46, floors:6, bays:8, palette:paleTile, window:.62 },
-  { building:10, edge:1, base:.11, rise:2.88, floors:2, bays:7, palette:officeStone, window:.59, offset:.024 },
+  { building:10, edge:1, base:.11, rise:2.88, floors:2, bays:7, palette:officeStone, window:.59 },
   { building:10, edge:1, base:5.87, rise:3.16, floors:8, bays:7, palette:officeStone, window:.73 },
   { building:10, edge:0, base:.08, rise:3.46, floors:9, bays:11, palette:officeStone, window:.57 },
   { building:10, edge:2, base:.08, rise:3.46, floors:9, bays:11, palette:officeStone, window:.57 },
@@ -25,7 +25,7 @@ const elevations = [
   { building:11, edge:5, base:.10, rise:3.44, floors:9, bays:12, palette:curtainWall, window:.83 },
   { building:11, edge:2, base:.10, rise:3.44, floors:9, bays:10, palette:curtainWall, window:.83 },
   { building:12, edge:3, base:5.87, rise:3.31, floors:9, bays:6, palette:warmConcrete, window:.76 },
-  { building:12, edge:3, base:.11, rise:2.88, floors:2, bays:6, palette:warmConcrete, window:.58, offset:.024 },
+  { building:12, edge:3, base:.11, rise:2.88, floors:2, bays:6, palette:warmConcrete, window:.58 },
   { building:12, edge:2, base:.08, rise:3.55, floors:10, bays:11, palette:warmConcrete, window:.58 },
   { building:12, edge:5, base:.08, rise:3.55, floors:10, bays:9, palette:warmConcrete, window:.66 },
   { building:15, edge:4, base:.10, rise:3.43, floors:9, bays:4, palette:paleTile, window:.65 },
@@ -90,12 +90,16 @@ const surveyedWallTops = [
   [10.16,0,10.16,10.16],
 ];
 
+function buildingPalette(building) {
+  const palettes=[warmConcrete,paleTile,brownTile,officeStone,ivoryStucco,curtainWall];
+  return elevations.find(facade=>facade.building===building)?.palette ??
+    palettes[(building*11+Math.floor(building/3))%palettes.length];
+}
+
 function surveyedElevations(footprints) {
   const result=[...elevations];
-  const palettes=[warmConcrete,paleTile,brownTile,officeStone,ivoryStucco,curtainWall];
   footprints.forEach((points,building)=>{
-    const distinct=elevations.find(facade=>facade.building===building)?.palette ??
-      palettes[(building*11+Math.floor(building/3))%palettes.length];
+    const distinct=buildingPalette(building);
     surveyedWallTops[building].forEach((top,edge)=>{
       if (!top || elevations.some(facade=>facade.building===building && facade.edge===edge)) return;
       const [x,z]=points[edge];
@@ -105,7 +109,7 @@ function surveyedElevations(footprints) {
       const floors=Math.max(1,Math.round((top-base)/3.24));
       const bays=Math.max(1,Math.round(width/2.9));
       const style=width<2.12 || top<3 ? "blind" : distinct===brownTile ? "tile" : distinct===ivoryStucco ? "balcony" : "office";
-      result.push({building,edge,base,rise:(top-base-.08)/floors,floors,bays,palette:distinct,window:.54+variation(building,0,9)*.22,style,offset:.049});
+      result.push({building,edge,base,rise:(top-base-.08)/floors,floors,bays,palette:distinct,window:.54+variation(building,0,9)*.22,style});
     });
   });
   return result;
@@ -194,49 +198,131 @@ function drawElevation(draw, specification) {
   }
 }
 
-export function addKannaiFacades(THREE,scene,footprints,material,surfacePattern,insideFootprint) {
+function clipWallPolygon(polygon,axis,limit,direction) {
+  const clipped=[];
+  for (let i=0;i<polygon.length;i++) {
+    const a=polygon[i],b=polygon[(i+1)%polygon.length];
+    const insideA=(a[axis]-limit)*direction>=0,insideB=(b[axis]-limit)*direction>=0;
+    if (insideA) clipped.push(a);
+    if (insideA!==insideB) {
+      const t=(limit-a[axis])/(b[axis]-a[axis]);
+      clipped.push(a.map((value,j)=>value+(b[j]-value)*t));
+    }
+  }
+  return clipped;
+}
+
+// Work in world space because the source groups its geometry by material, not by building.
+function surveyWallTriangles(THREE,buildings) {
+  const walls=[];
+  buildings.traverse(mesh=>{
+    if (!mesh.isMesh) return;
+    const {index,attributes:{position}}=mesh.geometry;
+    const vertices=Array.from({length:position.count},(_,i)=>
+      new THREE.Vector3().fromBufferAttribute(position,i).applyMatrix4(mesh.matrixWorld));
+    for (let i=0;i<(index?.count ?? position.count);i+=3) {
+      const points=[0,1,2].map(j=>vertices[index ? index.getX(i+j) : i+j]);
+      const [a,b,c]=points;
+      const normal=new THREE.Triangle(a,b,c).getNormal(new THREE.Vector3());
+      if (Math.abs(normal.y)>.22 || normal.lengthSq()<.9) continue;
+      walls.push({points,normal});
+    }
+  });
+  return walls;
+}
+
+function fitElevation(THREE,walls,footprints,facade,insideFootprint) {
+  const points=footprints[facade.building];
+  const [ax,az]=points[facade.edge];
+  const [bx,bz]=points[(facade.edge+1)%points.length];
+  const dx=bx-ax,dz=bz-az,length=Math.hypot(dx,dz);
+  const orientation=Math.sign(points.reduce((area,[x,z],i)=>{
+    const [nextX,nextZ]=points[(i+1)%points.length];
+    return area+x*nextZ-nextX*z;
+  },0));
+  const tx=dx/length,tz=dz/length,nx=orientation*tz,nz=-orientation*tx;
+  const ceiling=facade.base+facade.rise*facade.floors;
+  const position=[],uv=[],normal=[];
+  const backing=[];
+  for (const wall of walls) {
+    if (Math.abs(wall.normal.x*nx+wall.normal.z*nz)<.99) continue;
+    const projected=wall.points.map(({x,y,z})=>[(x-ax)*tx+(z-az)*tz,y,(x-ax)*nx+(z-az)*nz]);
+    if (projected.some(point=>Math.abs(point[2])>.15)) continue;
+    let polygon=clipWallPolygon(projected,0,0,1);
+    polygon=clipWallPolygon(polygon,0,length,-1);
+    polygon=clipWallPolygon(polygon,1,facade.base,1);
+    polygon=clipWallPolygon(polygon,1,ceiling,-1);
+    if (polygon.length<3) continue;
+    const [along,,depth]=polygon.reduce(([su,sy,sd],[u,y,d])=>[su+u/polygon.length,sy+y/polygon.length,sd+d/polygon.length],[0,0,0]);
+    const ownerX=ax+tx*along+nx*(depth-.17),ownerZ=az+tz*along+nz*(depth-.17);
+    if (!insideFootprint(ownerX,ownerZ,points,0)) continue;
+    const outsideX=ax+tx*along+nx*(depth+.045),outsideZ=az+tz*along+nz*(depth+.045);
+    if (footprints.some((other,i)=>i!==facade.building && insideFootprint(outsideX,outsideZ,other,0))) continue;
+    for (let i=1;i<polygon.length-1;i++) {
+      const vertices=[polygon[0],polygon[i],polygon[i+1]];
+      const [a,b,c]=vertices;
+      const winding=((b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0]))*orientation;
+      if (Math.abs(winding)<1e-5) continue;
+      if (winding>0) vertices.reverse();
+      for (const [u,y,d] of vertices) {
+        // A small surface separation prevents coplanar flicker.
+        position.push(ax+tx*u+nx*(d+.009),y,az+tz*u+nz*(d+.009));
+        normal.push(nx,0,nz);
+        uv.push(orientation>0 ? 1-u/length : u/length,(y-facade.base)/(ceiling-facade.base));
+      }
+    }
+    backing.push(wall.points);
+  }
+  if (!position.length) return null;
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute("position",new THREE.Float32BufferAttribute(position,3));
+  geometry.setAttribute("normal",new THREE.Float32BufferAttribute(normal,3));
+  geometry.setAttribute("uv",new THREE.Float32BufferAttribute(uv,2));
+  return {geometry,length,ax,az,dx,dz,nx,nz,backing};
+}
+
+export function addKannaiFacades(THREE,scene,buildings,footprints,material,surfacePattern,insideFootprint) {
   const facades=surveyedElevations(footprints);
+  const walls=surveyWallTriangles(THREE,buildings);
   const authored=new Set(elevations);
   const balconyMatrices=[];
   const balconyTrim=material(0x9e9684,.86);
   const ledge=new THREE.Object3D();
+  const contactRay=new THREE.Ray();
+  const contactOrigin=new THREE.Vector3(),contactDirection=new THREE.Vector3(),intersection=new THREE.Vector3();
+  let fitted=0;
   for (const facade of facades) {
-    const points=footprints[facade.building];
-    const [ax,az]=points[facade.edge];
-    const [bx,bz]=points[(facade.edge+1)%points.length];
-    const dx=bx-ax,dz=bz-az;
-    const length=Math.hypot(dx,dz);
-    const height=facade.rise*facade.floors;
-    const orientation=Math.sign(points.reduce((area,[x,z],i)=>{
-      const [nextX,nextZ]=points[(i+1)%points.length];
-      return area+x*nextZ-nextX*z;
-    },0));
-    const nx=orientation*dz/length, nz=-orientation*dx/length;
+    const fit=fitElevation(THREE,walls,footprints,facade,insideFootprint);
+    if (!fit) continue;
+    const {geometry,length,ax,az,dx,dz,nx,nz,backing}=fit;
     const width=authored.has(facade) ? (length>21?1024:length>5?512:128) : (length>12?512:length>4?256:64);
     const heightPixels=facade.floors>=10 && authored.has(facade) ? 1024 : facade.floors>=5 ? 512 : 256;
     const texture=surfacePattern(width,heightPixels,draw=>drawElevation(draw,facade));
     const facadeMaterial=material(0xffffff,.63,{map:texture});
-    const front=new THREE.Mesh(new THREE.PlaneGeometry(length-.035,height),facadeMaterial);
+    const front=new THREE.Mesh(geometry,facadeMaterial);
     front.name="Detailed PLATEAU elevation";
     front.userData.building=facade.building;
     front.userData.edge=facade.edge;
-    front.rotation.y=Math.atan2(nx,nz);
-    const offset=facade.offset ?? .085;
-    front.position.set((ax+bx)/2+nx*offset,facade.base+height/2,(az+bz)/2+nz*offset);
     front.receiveShadow=true;
     scene.add(front);
+    fitted++;
     if (facade.style==="balcony" && authored.has(facade)) {
       const bay=length/facade.bays;
-      ledge.rotation.y=front.rotation.y;
+      ledge.rotation.y=Math.atan2(nx,nz);
+      contactDirection.set(-nx,0,-nz);
       for (let floor=1;floor<facade.floors;floor++) {
         for (let column=0;column<facade.bays;column++) {
           const t=(column+.5)/facade.bays;
           ledge.position.set(ax+dx*t+nx*.27,facade.base+facade.rise*(floor+.18),az+dz*t+nz*.27);
           const span=bay*(facade.window+.08);
           const obstructed=[-.5,0,.5].some(u=>{
-            const px=ax+dx*t+nx*.50+dx/length*span*u;
-            const pz=az+dz*t+nz*.50+dz/length*span*u;
-            return footprints.some((other,index)=>index!==facade.building && insideFootprint(px,pz,other,.12));
+            const along=t+span*u/length;
+            const px=ax+dx*along+nx*.45;
+            const pz=az+dz*along+nz*.45;
+            if (footprints.some((other,index)=>index!==facade.building && insideFootprint(px,pz,other,.12))) return true;
+            contactRay.set(contactOrigin.set(px,ledge.position.y,pz),contactDirection);
+            return !backing.some(([a,b,c])=>
+              contactRay.intersectTriangle(a,b,c,false,intersection) && intersection.distanceTo(contactOrigin)<=.56);
           });
           if (obstructed) continue;
           ledge.scale.set(span,.13,.46);
@@ -251,7 +337,7 @@ export function addKannaiFacades(THREE,scene,footprints,material,surfacePattern,
   balconyMatrices.forEach((matrix,index)=>balconies.setMatrixAt(index,matrix));
   balconies.receiveShadow=true;
   scene.add(balconies);
-  return facades.length;
+  return fitted;
 }
 
 export function addKannaiRoofDetails(THREE,scene,buildings,footprints) {
@@ -279,7 +365,7 @@ export function addKannaiRoofDetails(THREE,scene,buildings,footprints) {
   return {inspected,fixtures:roofOutfits.count};
 }
 
-export function finishSurveyMaterials(buildings,surfacePattern) {
+export function finishSurveyMaterials(THREE,buildings,footprints,surfacePattern,insideFootprint) {
   const membrane=surfacePattern(256,256,draw=>{
     draw.fillStyle="#939493";
     draw.fillRect(0,0,256,256);
@@ -298,20 +384,42 @@ export function finishSurveyMaterials(buildings,surfacePattern) {
     }
   });
   const cement=surfacePattern(128,128,draw=>{
-    draw.fillStyle="#acaaa0";
+    draw.fillStyle="#ededed";
     draw.fillRect(0,0,128,128);
-    draw.fillStyle="#8c887d";
+    draw.fillStyle="#c7c7c7";
     draw.fillRect(0,0,128,2);
     for (let i=0;i<1750;i++) {
-      draw.fillStyle=i%2 ? "#55504b20" : "#e8e1d928";
+      draw.fillStyle=i%2 ? "#4b4b4b20" : "#ffffff28";
       draw.fillRect(variation(i,0,4)*128,variation(i,1,4)*128,1,2);
     }
   });
+  const colors=footprints.map((_,i)=>new THREE.Color(buildingPalette(i).wall));
+  const defaultWall=new THREE.Color("#999589");
+  const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
+  const center=new THREE.Vector3(),normal=new THREE.Vector3();
   const finished=new Set();
   buildings.traverse(object=>{
     if (!object.isMesh) return;
     object.castShadow=true;
     object.receiveShadow=true;
+    if (object.geometry.index) object.geometry=object.geometry.toNonIndexed();
+    const position=object.geometry.getAttribute("position");
+    const tint=new Float32Array(position.count*3);
+    for (let i=0;i<position.count;i+=3) {
+      a.fromBufferAttribute(position,i).applyMatrix4(object.matrixWorld);
+      b.fromBufferAttribute(position,i+1).applyMatrix4(object.matrixWorld);
+      c.fromBufferAttribute(position,i+2).applyMatrix4(object.matrixWorld);
+      center.copy(a).add(b).add(c).multiplyScalar(1/3);
+      THREE.Triangle.getNormal(a,b,c,normal);
+      let owner=footprints.findIndex(points=>insideFootprint(center.x,center.z,points,0));
+      for (const depth of [-.045,.045,-.18,.18]) {
+        if (owner>=0) break;
+        owner=footprints.findIndex(points=>insideFootprint(center.x+normal.x*depth,center.z+normal.z*depth,points,0));
+      }
+      const color=colors[owner] ?? defaultWall;
+      for (let j=0;j<3;j++) color.toArray(tint,(i+j)*3);
+    }
+    object.geometry.setAttribute("surveyWallColor",new THREE.BufferAttribute(tint,3));
     const finish=object.material;
     if (finished.has(finish)) return;
     finished.add(finish);
@@ -320,14 +428,20 @@ export function finishSurveyMaterials(buildings,surfacePattern) {
       shader.uniforms.roofMembrane={value:membrane};
       shader.uniforms.cementFinish={value:cement};
       shader.vertexShader=shader.vertexShader
-        .replace("#include <common>","#include <common>\nvarying vec3 surveyPosition;\nvarying vec3 surveyNormal;")
+        .replace("#include <common>",`#include <common>
+          attribute vec3 surveyWallColor;
+          varying vec3 surveyPosition;
+          varying vec3 surveyNormal;
+          varying vec3 wallTint;`)
         .replace("#include <begin_vertex>",`#include <begin_vertex>
           surveyPosition=(modelMatrix*vec4(position,1.0)).xyz;
-          surveyNormal=mat3(modelMatrix)*normal;`);
+          surveyNormal=mat3(modelMatrix)*normal;
+          wallTint=surveyWallColor;`);
       shader.fragmentShader=shader.fragmentShader
         .replace("#include <common>",`#include <common>
           varying vec3 surveyPosition;
           varying vec3 surveyNormal;
+          varying vec3 wallTint;
           uniform sampler2D roofMembrane;
           uniform sampler2D cementFinish;`)
         .replace("#include <color_fragment>",`#include <color_fragment>
@@ -338,7 +452,7 @@ export function finishSurveyMaterials(buildings,surfacePattern) {
           float slope=smoothstep(0.58,0.88,axis.y);
           float surveyedTone=dot(diffuseColor.rgb,vec3(0.2126,0.7152,0.0722));
           vec3 surveyTint=mix(vec3(0.74),vec3(1.12),smoothstep(0.02,0.72,surveyedTone));
-          diffuseColor.rgb=mix(wall,roof,slope)*surveyTint;`);
+          diffuseColor.rgb=mix(wall*wallTint,roof*surveyTint,slope);`);
     };
   });
 }

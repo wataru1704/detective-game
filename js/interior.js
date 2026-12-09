@@ -67,7 +67,7 @@ function contactShade(THREE) {
 }
 
 // 入室する部屋だけを描画する。家具の境界は歩行判定にも使う。
-export function createInvestigationRoom(THREE, location) {
+export function createInvestigationRoom(THREE, location, { recessedOpenings = false } = {}) {
   const { id, name } = location;
   const office = id === "office";
   const cafe = id === "cafe";
@@ -115,6 +115,33 @@ export function createInvestigationRoom(THREE, location) {
   const ink = material(0x45453d);
   const brass = new THREE.MeshStandardMaterial({ color: 0x998462, metalness: 0.55, roughness: 0.52 });
 
+  function acrossWall(z, minX, maxX, bottom, top, mat, depth) {
+    if (maxX <= minX || top <= bottom) return;
+    box(mat, (minX + maxX) / 2, (bottom + top) / 2, z, maxX - minX, top - bottom, depth);
+  }
+
+  function endWall(side, opening) {
+    const z = side * 2.9;
+    if (!opening) {
+      box(plaster, 0, 1.35, z, 5.8, 2.7, 0.16, walls);
+      box(lowerWall, 0, 0.43, side * 2.812, 5.64, 0.86, 0.022);
+      box(trim, 0, 0.041, side * 2.797, 5.6, 0.082, 0.025);
+      return;
+    }
+    const { left, right, bottom, top } = opening;
+    acrossWall(z, -2.82, left, 0, 2.7, plaster, 0.16);
+    acrossWall(z, right, 2.82, 0, 2.7, plaster, 0.16);
+    acrossWall(z, left, right, 0, bottom, plaster, 0.16);
+    acrossWall(z, left, right, top, 2.7, plaster, 0.16);
+    const runs = bottom === 0 ? [[-2.82, left], [right, 2.82]] : [[-2.82, 2.82]];
+    for (const [minX, maxX] of runs) {
+      acrossWall(side * 2.813, minX, maxX, 0, 0.86, lowerWall, 0.018);
+      acrossWall(side * 2.798, minX, maxX, 0, 0.082, trim, 0.024);
+    }
+    // The shut door and glazed window are solid for movement and for the camera.
+    walls.push({minX:-2.9,maxX:2.9,minZ:z-.08,maxZ:z+.08});
+  }
+
   // 長尺シートの継ぎ目と、壁際の巾木。
   box(floor, 0, -0.06, 0, 5.8, 0.12, 5.8);
   const seam = material(0x635949);
@@ -124,25 +151,40 @@ export function createInvestigationRoom(THREE, location) {
   box(plaster, 0, 2.74, 0, 5.8, 0.12, 5.8);
   for (const side of [-1, 1]) {
     box(plaster, side * 2.9, 1.35, 0, 0.16, 2.7, 5.96, walls);
-    box(plaster, 0, 1.35, side * 2.9, 5.8, 2.7, 0.16, walls);
     box(lowerWall, side * 2.812, 0.43, 0, 0.022, 0.86, 5.64);
-    box(lowerWall, 0, 0.43, side * 2.812, 5.64, 0.86, 0.022);
     box(trim, side * 2.797, 0.041, 0, 0.025, 0.082, 5.6);
-    box(trim, 0, 0.041, side * 2.797, 5.6, 0.082, 0.025);
+    const opening = side > 0 ? {left:-.48,right:.48,bottom:0,top:2.01}
+      : {left:-.14,right:2.14,bottom:1.24,top:2.30};
+    endWall(side, recessedOpenings ? opening : null);
   }
 
   // 玄関、夕暮れの反射が入る窓、ブラインド。
-  box(trim, 0, 1.03, 2.793, 1.04, 2.06, 0.08);
-  box(oak, 0, 1.005, 2.736, 0.9, 1.99, 0.05);
-  box(brass, 0.33, 1.02, 2.69, 0.12, 0.035, 0.08);
-  box(steel, 0, 0.01, 2.15, 1.07, 0.02, 0.75);
+  if (recessedOpenings) {
+    for (const x of [-.48,.48]) box(trim,x,1.025,2.828,.074,2.05,.13);
+    box(trim,0,2.025,2.828,1.034,.074,.13);
+    box(oak,0,1.005,2.866,.90,1.99,.05);
+    box(brass,.33,1.02,2.814,.12,.035,.062);
+    box(steel,0,.008,2.8,.91,.016,.12);
+  } else {
+    box(trim, 0, 1.03, 2.793, 1.04, 2.06, 0.08);
+    box(oak, 0, 1.005, 2.736, 0.9, 1.99, 0.05);
+    box(brass, 0.33, 1.02, 2.69, 0.12, 0.035, 0.08);
+    box(steel, 0, 0.01, 2.15, 1.07, 0.02, 0.75);
+  }
   const glass = new THREE.MeshStandardMaterial({
     color: 0x859fa9, emissive: 0x688ba1, emissiveIntensity: 0.48, roughness: 0.38,
   });
-  box(trim, 1.0, 1.77, -2.795, 2.36, 1.16, 0.07);
-  box(glass, 1.0, 1.77, -2.75, 2.21, 1.02, 0.035);
-  box(steel, 1.0, 1.77, -2.716, 0.04, 1.02, 0.035);
-  for (let i = 0; i < 6; i++) box(linen, 1, 2.22 - i * 0.085, -2.699, 2.23, 0.045, 0.072);
+  if (recessedOpenings) {
+    for (const x of [-.14,2.14]) box(steel,x,1.77,-2.832,.075,1.06,.10);
+    for (const y of [1.24,2.30]) box(steel,1,y,-2.832,2.36,.072,.10);
+    box(glass,1,1.77,-2.876,2.24,1.01,.028);
+    box(steel,1,1.77,-2.851,.046,1.02,.05);
+  } else {
+    box(trim, 1.0, 1.77, -2.795, 2.36, 1.16, 0.07);
+    box(glass, 1.0, 1.77, -2.75, 2.21, 1.02, 0.035);
+    box(steel, 1.0, 1.77, -2.716, 0.04, 1.02, 0.035);
+  }
+  for (let i = 0; i < 6; i++) box(linen,1,2.22-i*.085,recessedOpenings?-2.785:-2.699,2.23,.045,.072);
   box(trim, 1.0, 1.22, -2.72, 2.47, 0.078, 0.24);
 
   const clues = office ? furnishOffice() : cafe ? furnishCafe() : furnishShop();
