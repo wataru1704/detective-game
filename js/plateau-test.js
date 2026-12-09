@@ -6,7 +6,7 @@ import { createInvestigationRoom, investigationLocations } from "./interior.js?v
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
 import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
 import { lengthenRunningStride } from "./plateau-running.js?v=1";
-import { createActionPose } from "./plateau-actions.js?v=5";
+import { createActionPose } from "./plateau-actions.js?v=6";
 import { createGamepadInput } from "./plateau-gamepad.js?v=2";
 import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiRoofDetails, addKannaiSideStreet, addKannaiStorefronts, finishSurveyMaterials } from "./plateau-streetscape.js?v=4";
 
@@ -376,7 +376,10 @@ let proneWeight=0;
 let diveTime=0;
 let diveHeight=0;
 let diveSpeed=0;
-const diveDuration=.62;
+let postureTime=0;
+const diveDuration=.80;
+const lowerDuration=.67;
+const riseDuration=.82;
 let aiming=false;
 let gamepadAim=false;
 let gamepadFire=false;
@@ -419,7 +422,7 @@ function play(name) {
 const keys = new Set();
 const moves = ["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","ShiftLeft","ShiftRight"];
 const sprintRequested=()=>!activeRoom && !crouched && (held("ShiftLeft","ShiftRight") || joystick.length()>.88 || gamepadSprint);
-const gettingUp=()=>!prone && proneWeight>.04;
+const gettingUp=()=>!prone && postureTime>0;
 function setCrouch(value) {
   crouched=value;
   crouchButton.setAttribute("aria-pressed",String(value));
@@ -430,7 +433,7 @@ function toggleCrouch() {
   setCrouch(!crouched);
 }
 function toggleProne() {
-  if (!actionPose || evidence.open || jumpHeight>0 || diveTime>0 || gettingUp()) return;
+  if (!actionPose || evidence.open || jumpHeight>0 || diveTime>0 || postureTime>0) return;
   if (!prone) {
     const running=sprintRequested() && !aiming && moveVelocity.lengthSq()>4;
     const heading=running ? Math.atan2(moveVelocity.x,moveVelocity.y) : player.rotation.y;
@@ -438,21 +441,21 @@ function toggleProne() {
     player.rotation.y=heading;
     if (running) {
       diveTime=diveDuration;
-      diveSpeed=THREE.MathUtils.clamp(moveVelocity.length()*1.08,4.5,6);
+      diveSpeed=THREE.MathUtils.clamp(moveVelocity.length(),3.9,5.4);
       canvas.dataset.diving="true";
-      proneButton.disabled=true;
-    }
+    } else postureTime=lowerDuration;
     jumpBuffer=0;
     landingTime=0;
     setCrouch(false);
     setAim(false);
     gamepadSprint=false;
     moveVelocity.set(0,0);
-  }
+  } else postureTime=riseDuration;
   prone=!prone;
+  proneButton.disabled=true;
   proneButton.setAttribute("aria-pressed",String(prone));
   proneButton.textContent=prone ? "起きる" : "伏せる";
-  for (const button of [crouchButton,jumpButton,aimButton]) button.disabled=prone;
+  for (const button of [crouchButton,jumpButton,aimButton]) button.disabled=true;
   canvas.dataset.prone=String(prone);
 }
 function jump() {
@@ -683,10 +686,15 @@ function canLieAt(x,z,heading) {
 
 function moveProne(dt) {
   const ground=player.position.y-diveHeight;
-  if (diveTime>0) {
+  const diving=diveTime>0;
+  const changingPosture=postureTime>0;
+  const progress=diving ? 1-diveTime/diveDuration : 1;
+  if (diving) {
     diveTime=Math.max(0,diveTime-dt);
-    const remaining=diveTime/diveDuration;
-    const distance=diveSpeed*(.17+.83*remaining)*dt;
+    const next=1-diveTime/diveDuration;
+    const push=THREE.MathUtils.smoothstep(progress,.06,.28);
+    const brake=1-THREE.MathUtils.smoothstep(progress,.47,.84);
+    const distance=diveSpeed*(.65+.39*push)*brake*dt;
     const heading=player.rotation.y;
     const x=player.position.x+Math.sin(heading)*distance;
     const z=player.position.z+Math.cos(heading)*distance;
@@ -694,16 +702,21 @@ function moveProne(dt) {
       player.position.x=x;
       player.position.z=z;
     } else diveSpeed=0;
-    diveHeight=.27*Math.sin(Math.PI*THREE.MathUtils.smoothstep(1-remaining,0,.80));
+    const flight=THREE.MathUtils.clamp((next-.17)/.55,0,1);
+    diveHeight=.21*4*flight*(1-flight);
     if (diveTime===0) {
       canvas.dataset.diving="false";
-      proneButton.disabled=false;
     }
+  }
+  postureTime=Math.max(0,postureTime-dt);
+  if ((diving || changingPosture) && diveTime===0 && postureTime===0) {
+    proneButton.disabled=false;
+    for (const button of [crouchButton,jumpButton,aimButton]) button.disabled=prone;
   }
   player.position.y=THREE.MathUtils.damp(ground,floorHeight(player.position.x,player.position.z),21,dt)+diveHeight;
   playerShadow.position.y=shadowRestHeight-diveHeight;
-  play("Idle");
-  current.setEffectiveTimeScale(1);
+  if (progress>=.25) play("Idle");
+  current.setEffectiveTimeScale(progress<.25 ? .65 : 1);
 }
 
 function move(dt) {
@@ -1138,9 +1151,12 @@ async function start() {
       if (!activeRoom) updatePedestrians(step);
     }
     crouchWeight=THREE.MathUtils.damp(crouchWeight,Number(crouched),17,dt);
-    const diveProgress=diveTime>0 ? 1-diveTime/diveDuration : 0;
-    proneWeight=diveTime>0 ? THREE.MathUtils.smoothstep(diveProgress,0,.56)
-      : THREE.MathUtils.damp(proneWeight,Number(prone),prone ? 10 : 9,dt);
+    const diveProgress=diveTime>0 ? 1-diveTime/diveDuration : null;
+    const riseProgress=gettingUp() ? 1-postureTime/riseDuration : prone && diveProgress===null
+      ? postureTime/lowerDuration : 1;
+    const low=diveProgress===null ? 1-THREE.MathUtils.smoothstep(riseProgress,.19,.96)
+      : THREE.MathUtils.smoothstep(diveProgress,.18,.90);
+    proneWeight=THREE.MathUtils.damp(proneWeight,low,13,dt);
     officeMarker.rotation.y=now*.0015;
     updateCamera(dt);
     const jumpPose=THREE.MathUtils.smoothstep(jumpHeight,0,.46);
@@ -1148,7 +1164,7 @@ async function start() {
     const descent=jumpHeight>0 ? THREE.MathUtils.smoothstep(-verticalSpeed,0,jumpSpeed)*THREE.MathUtils.smoothstep(jumpHeight,0,.13) : 0;
     actionPose.update(dt,{
       crouch:crouchWeight,jump:jumpPose,takeoff,descent,land:Math.sin(Math.PI*landingTime/.23),
-      prone:proneWeight,reach:diveTime>0 ? Math.sin(Math.PI*diveProgress) : 0,
+      diveProgress,riseProgress,
       travel:Math.min(1,moveVelocity.length()/4),aim:aiming,pitch:-pitch,
     });
     updateShot(now);
