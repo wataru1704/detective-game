@@ -2,13 +2,13 @@ import * as THREE from "three";
 import { GLTFLoader } from "https://unpkg.com/three@0.160.0/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkeleton } from "https://unpkg.com/three@0.160.0/examples/jsm/utils/SkeletonUtils.js";
 import { createFootShadow } from "./detective-appearance.js?v=1";
-import { createInvestigationRoom, investigationLocations } from "./interior.js?v=2";
+import { createInvestigationRoom, investigationLocations } from "./interior.js?v=3";
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
 import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
 import { lengthenRunningStride } from "./plateau-running.js?v=1";
 import { createActionPose } from "./plateau-actions.js?v=6";
 import { createGamepadInput } from "./plateau-gamepad.js?v=2";
-import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiRoofDetails, addKannaiSideStreet, addKannaiStorefronts, finishSurveyMaterials } from "./plateau-streetscape.js?v=4";
+import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiRoofDetails, addKannaiSideStreet, addKannaiStorefronts, finishSurveyMaterials } from "./plateau-streetscape.js?v=5";
 
 const view = document.querySelector("#street-view");
 const status = document.querySelector("#status");
@@ -243,8 +243,7 @@ createRealisticStreetAssets({
   vegetationPlacements:[],
 });
 
-const tileWall = material(0xa9a097,.88,surfaces.concrete);
-const wallTrim = material(0x6d675e,.79);
+const officeCladding = material(0xa18e7b,.88,surfaces.concrete);
 const glazing = surfacePattern(128,128,draw => {
   const gradient = draw.createLinearGradient(0,5,95,128);
   gradient.addColorStop(0,"#99b7c6");
@@ -259,27 +258,6 @@ const glazing = surfacePattern(128,128,draw => {
   draw.fillStyle = "#ced9d119";
   draw.fillRect(12,18,5,102);
 });
-const glass = material(0xa3abb0,.28,{map:glazing});
-const mullion = material(0x59605d,.55);
-function streetFront(x,z,width,floors,direction,tone) {
-  const face = x+direction*.07;
-  box("street-level cladding",tone,face,floors*1.48,z,.16,floors*2.94,width).castShadow = true;
-  for (let floor=0; floor<floors; floor++) {
-    const y = floor*2.94;
-    box("floor edge",wallTrim,face+direction*.105,y+2.84,z,.15,.18,width+.05);
-    const bays = Math.floor(width/2.20);
-    for (let i=0; i<bays; i++) {
-      const offset = z-width/2+(i+.5)*width/bays;
-      const height = floor===0 ? 2.02 : 1.50;
-      box("window reveal",mullion,face+direction*.10,y+1.58,offset,.12,height,1.77);
-      box("window glass",glass,face+direction*.17,y+1.58,offset,.035,height-.12,1.63);
-      box("window division",mullion,face+direction*.20,y+1.58,offset,.045,height,.048);
-    }
-  }
-}
-streetFront(5.79,3.80,5.1,2,1,tileWall);
-streetFront(5.72,14.30,3.1,2,1,tileWall);
-streetFront(5.80,-10.0,15.6,2,1,material(0x95816d));
 
 function sign(text, color, width, height) {
   const image = document.createElement("canvas");
@@ -306,7 +284,7 @@ function sign(text, color, width, height) {
 
 const greenDoor = material(0x344a44);
 const windowGlass = material(0xb1b9b4,.24,{map:glazing});
-box("office frontage",tileWall,5.94,1.57,10.0,.27,2.96,5.45).castShadow=true;
+box("office frontage",officeCladding,5.94,1.57,10.0,.27,2.96,4.72).castShadow=true;
 box("office canopy",greenDoor,6.39,2.97,10,.95,.13,4.9).castShadow=true;
 box("canopy fascia",metal,6.88,2.92,10,.075,.24,4.91);
 for (const z of [8.76,11.65]) {
@@ -401,7 +379,7 @@ const playerRadius=.24;
 const pedestrianRadius=.26;
 const actorClearance=playerRadius+pedestrianRadius;
 const runningReach=1.24;
-const pace={ outdoorWalk:1.40, indoorWalk:1.02, run:1.34, aim:2.25, aimSprint:3.15, indoorAim:1.75 };
+const pace={ outdoorWalk:1.40, indoorWalk:1.02, outdoorRun:1.34, indoorRun:.80, aim:2.25, aimSprint:3.15, indoorAim:1.75 };
 const pedestrians = [];
 const pedestrianDirection = new THREE.Vector3();
 const pedestrianPoint = new THREE.Vector3();
@@ -421,7 +399,7 @@ function play(name) {
 
 const keys = new Set();
 const moves = ["KeyW","KeyA","KeyS","KeyD","ArrowUp","ArrowDown","ArrowLeft","ArrowRight","ShiftLeft","ShiftRight"];
-const sprintRequested=()=>!activeRoom && !crouched && (held("ShiftLeft","ShiftRight") || joystick.length()>.88 || gamepadSprint);
+const sprintRequested=()=>!crouched && (held("ShiftLeft","ShiftRight") || joystick.length()>.88 || gamepadSprint);
 const gettingUp=()=>!prone && postureTime>0;
 function setCrouch(value) {
   crouched=value;
@@ -435,7 +413,7 @@ function toggleCrouch() {
 function toggleProne() {
   if (!actionPose || evidence.open || jumpHeight>0 || diveTime>0 || postureTime>0) return;
   if (!prone) {
-    const running=sprintRequested() && !aiming && moveVelocity.lengthSq()>4;
+    const running=!activeRoom && sprintRequested() && !aiming && moveVelocity.lengthSq()>4;
     const heading=running ? Math.atan2(moveVelocity.x,moveVelocity.y) : player.rotation.y;
     if (!canLieAt(player.position.x,player.position.z,heading)) return;
     player.rotation.y=heading;
@@ -730,8 +708,11 @@ function move(dt) {
   const moving=!evidence.open && magnitude>.13;
   const sprint=sprintRequested();
   const airborne=jumpHeight>0;
-  const gait=locomotion[sprint && !aiming ? "Run" : "Walk"];
-  let speed=gait.speed*(sprint && !aiming ? pace.run : activeRoom ? pace.indoorWalk : pace.outdoorWalk);
+  const running=sprint && !aiming;
+  const gait=locomotion[running ? "Run" : "Walk"];
+  const runPace=activeRoom ? pace.indoorRun : pace.outdoorRun;
+  const walkPace=activeRoom ? pace.indoorWalk : pace.outdoorWalk;
+  let speed=gait.speed*(running ? runPace : walkPace);
   if (aiming) speed=activeRoom ? pace.indoorAim : sprint ? pace.aimSprint : pace.aim;
   if (crouched) speed*=.53;
   moveTarget.set(0,0);
@@ -758,7 +739,7 @@ function move(dt) {
   if (distance>.0001) {
     const angle=Math.atan2(dx,dz)-player.rotation.y;
     if (!aiming) player.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-24*dt));
-    action=sprint && !aiming ? "Run" : "Walk";
+    action=running ? "Run" : "Walk";
     if (airborne && current.getClip().name!=="Idle") action=current.getClip().name;
     const clipSpeed=locomotion[action].speed;
     const backward=aiming && dx*Math.sin(yaw)+dz*Math.cos(yaw)>distance*.5;
@@ -766,7 +747,7 @@ function move(dt) {
   }
   if (aiming) player.rotation.y=yaw+Math.PI;
   if (jumpBuffer>0 && !airborne && !crouched && !evidence.open) {
-    verticalSpeed=jumpSpeed+(sprint && !aiming ? .25 : 0);
+    verticalSpeed=jumpSpeed+(!activeRoom && running ? .25 : 0);
     jumpBuffer=0;
   }
   jumpBuffer=Math.max(0,jumpBuffer-dt);
@@ -889,7 +870,7 @@ interact.addEventListener("click", () => {
     keys.clear();
     releaseStick();
   } else if (action.type==="enter") {
-    room ??= createInvestigationRoom(THREE,roomData);
+    room ??= createInvestigationRoom(THREE,roomData,{recessedOpenings:true});
     outdoorPose.copy(player.position);
     lastYaw=yaw;
     lastPitch=pitch;
@@ -1085,17 +1066,17 @@ async function start() {
   const [city, detective]=await Promise.all([loader.loadAsync("./assets/plateau-kannai.glb?v=2"),loader.loadAsync("./assets/plateau-protagonist.glb")]);
   buildings=city.scene;
   footprints=city.parser.json.extras.buildings;
-  canvas.dataset.refinedFacades = String(addKannaiFacades(THREE,street,footprints,material,surfacePattern,insideFootprint));
   outdoorSolids=[...footprints,...streetFurniture].map(points=>{
     const x=points.map(point=>point[0]), z=points.map(point=>point[1]);
     return {points,left:Math.min(...x),right:Math.max(...x),top:Math.min(...z),bottom:Math.max(...z)};
   });
   street.add(buildings);
   buildings.updateMatrixWorld(true);
+  canvas.dataset.refinedFacades = String(addKannaiFacades(THREE,street,buildings,footprints,material,surfacePattern,insideFootprint));
   const roofAudit=addKannaiRoofDetails(THREE,street,buildings,footprints);
   canvas.dataset.roofs=String(roofAudit.inspected);
   canvas.dataset.rooftopFixtures=String(roofAudit.fixtures);
-  finishSurveyMaterials(buildings,surfacePattern);
+  finishSurveyMaterials(THREE,buildings,footprints,surfacePattern,insideFootprint);
   const model=detective.scene;
   const modelScale=fitWalkingModel(model,playerHeight);
   locomotion=Object.fromEntries(["Walk","Run"].map(name=>{
