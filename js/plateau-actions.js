@@ -98,6 +98,8 @@ export function createActionPose(model,player,material) {
   const wristY=new THREE.Vector3(0,-wristX.z,wristX.y);
   const wristZ=new THREE.Vector3().crossVectors(wristX,wristY);
   const wristPose=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(wristX,wristY,wristZ));
+  const proneAxis=new THREE.Vector3(1,0,0);
+  const proneTilt=new THREE.Quaternion();
   function orient(joint,from,to,weight) {
     remember(joint);
     const delta=new THREE.Quaternion().setFromUnitVectors(from.normalize(),to.normalize());
@@ -136,7 +138,7 @@ export function createActionPose(model,player,material) {
     joint.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,angle));
     joint.updateWorldMatrix(false,true);
   }
-  function update(dt,{crouch,jump,takeoff,descent,land,travel,aim,pitch}) {
+  function update(dt,{crouch,jump,takeoff,descent,land,travel,aim,pitch,prone=0,reach=0}) {
     shotAge+=dt;
     aimWeight=THREE.MathUtils.damp(aimWeight,Number(aim),18,dt);
     player.updateMatrixWorld(true);
@@ -173,7 +175,23 @@ export function createActionPose(model,player,material) {
         bend(arm,player.localToWorld(target),player.localToWorld(new THREE.Vector3(side*.43,.97-.19*crouch,-.21)),weight);
       }
     }
-    if (aimWeight>.012) {
+    if (prone>.002) {
+      remember(model);
+      model.quaternion.premultiply(proneTilt.setFromAxisAngle(proneAxis,1.52*prone));
+      model.position.y+=.125*prone;
+      model.position.z-=.59*prone;
+      model.updateWorldMatrix(false,true);
+      pitchJoint(head,-.27*prone);
+      for (const [i,arm] of arms.entries()) {
+        const side=i===0?-1:1;
+        const target=player.localToWorld(new THREE.Vector3(side*(.23-.05*reach),.095+.23*reach,.88+.16*reach));
+        const elbow=player.localToWorld(new THREE.Vector3(side*.38,.10+.24*reach,.61));
+        bend(arm,target,elbow,prone);
+        pitchJoint(legs[i][0],(i===0?.11:-.05)*prone*reach);
+        pitchJoint(legs[i][1],-(i===0?.22:.12)*prone*reach);
+      }
+    }
+    if (aimWeight>.012 && prone<.25) {
       const recoil=.033*(1-THREE.MathUtils.smoothstep(shotAge,0,.075));
       const hand=new THREE.Vector3(-.205,1.38-.34*crouch+.40*Math.sin(pitch),.52-recoil);
       bend(arms[0],player.localToWorld(hand.clone()),player.localToWorld(new THREE.Vector3(-.38,.92,.17)),aimWeight);
@@ -193,7 +211,7 @@ export function createActionPose(model,player,material) {
       prop.rotation.set(-pitch,0,0);
       prop.position.add(new THREE.Vector3(.012,.009,.073).applyEuler(prop.rotation));
     }
-    prop.visible=aimWeight>.42;
+    prop.visible=aimWeight>.42 && prone<.25;
     flash.visible=shotAge<.034;
     bolt.visible=shotAge<.055;
     mark.visible=mark.userData.hit && shotAge<.095;

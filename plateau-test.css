@@ -120,6 +120,7 @@ dialog button { font: inherit; padding: 6px 14px; cursor: pointer; }
   #aim small { display: block; font-size: 9px; font-weight: 400; }
   #fire { grid-column: 2; }
   .touch-actions button[aria-pressed="true"], #aim[aria-pressed="true"], #fire { background: #c79b52; color: #171f1a; }
+  .touch-actions button:disabled, #aim:disabled { opacity: .6; }
   #interact { bottom: max(150px, calc(env(safe-area-inset-bottom) + 128px)); right: max(18px, env(safe-area-inset-right)); left: auto; transform: none; }
 }
 @media (max-width: 440px) {
