@@ -47,7 +47,7 @@ h1 { margin: 0; font-size: 25px; letter-spacing: .05em; }
 a, button { pointer-events: auto; }
 a { color: inherit; text-underline-offset: 3px; }
 .controls a { color: #f6edcd; }
-.touch, .stick, .touch-actions { display: none; }
+.touch, .stick, .touch-actions, #aim { display: none; }
 #reticle {
   position: absolute; left: 50%; top: 50%; width: 24px; height: 24px;
   transform: translate(-50%, -50%);
@@ -89,7 +89,7 @@ dialog button { font: inherit; padding: 6px 14px; cursor: pointer; }
   h1 { font-size: 19px; }
   .area { font-size: 10px; }
   #status { margin-top: 4px; font-size: 11px; }
-  .navigation { width: 94px; top: 12px; right: max(12px, env(safe-area-inset-right)); padding: 4px; }
+  .navigation { width: 94px; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); padding: 4px; }
   .map-key { font-size: 9px; gap: 3px; }
   .keyboard { display: none; }
   .touch { display: inline; }
@@ -106,12 +106,18 @@ dialog button { font: inherit; padding: 6px 14px; cursor: pointer; }
     position: absolute; right: max(18px, env(safe-area-inset-right)); bottom: max(47px, calc(env(safe-area-inset-bottom) + 34px));
     display: grid; grid-template-columns: repeat(2,minmax(66px,auto)); gap: 8px;
   }
-  .touch-actions button {
+  .touch-actions button, #aim {
     min-height: 43px; padding: 5px 8px; border: 1px solid #edf5dd80;
     border-radius: 5px; color: #fff; background: #132823d4; font: 600 12px system-ui;
     touch-action: manipulation;
   }
-  .touch-actions button[aria-pressed="true"], #fire { background: #c79b52; color: #171f1a; }
+  #aim {
+    display: grid; place-content: center; width: 100%; min-height: 48px;
+    margin-bottom: 5px; touch-action: none; user-select: none; -webkit-touch-callout: none;
+  }
+  #aim small { display: block; font-size: 9px; font-weight: 400; }
+  #fire { grid-column: 2; }
+  .touch-actions button[aria-pressed="true"], #aim[aria-pressed="true"], #fire { background: #c79b52; color: #171f1a; }
   #interact { bottom: max(150px, calc(env(safe-area-inset-bottom) + 128px)); right: max(18px, env(safe-area-inset-right)); left: auto; transform: none; }
 }
 @media (max-width: 440px) {

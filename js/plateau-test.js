@@ -369,6 +369,8 @@ let actionPose;
 let crouched=false;
 let crouchWeight=0;
 let aiming=false;
+let aimPointer=null;
+let aimKey=null;
 let verticalSpeed=0;
 let jumpHeight=0;
 let jumpBuffer=0;
@@ -413,6 +415,10 @@ function jump() {
   if (jumpHeight===0 || verticalSpeed<0) jumpBuffer=.13;
 }
 function setAim(value) {
+  if (!value) {
+    aimPointer=null;
+    aimKey=null;
+  }
   if (!actionPose || aiming===value) return;
   aiming=value;
   shotBuffer=0;
@@ -451,7 +457,33 @@ jumpButton.addEventListener("pointerdown",event=>{
   jump();
 });
 jumpButton.addEventListener("click",event=>{ if (event.detail===0) jump(); });
-aimButton.addEventListener("click",toggleAim);
+aimButton.addEventListener("contextmenu",event=>event.preventDefault());
+aimButton.addEventListener("pointerdown",event=>{
+  if (event.button!==0 || !actionPose || evidence.open || aimPointer!==null || aimKey!==null) return;
+  event.preventDefault();
+  aimButton.setPointerCapture(event.pointerId);
+  aimPointer=event.pointerId;
+  setAim(true);
+});
+function releaseAimPointer(event) {
+  if (event.pointerId===aimPointer) setAim(false);
+}
+aimButton.addEventListener("lostpointercapture",releaseAimPointer);
+window.addEventListener("pointerup",releaseAimPointer);
+window.addEventListener("pointercancel",releaseAimPointer);
+aimButton.addEventListener("keydown",event=>{
+  if (event.code!=="Space" && event.code!=="Enter") return;
+  event.preventDefault();
+  if (event.repeat || !actionPose || evidence.open || aimPointer!==null || aimKey!==null) return;
+  aimKey=event.code;
+  setAim(true);
+});
+window.addEventListener("keyup",event=>{
+  if (event.code===aimKey) setAim(false);
+});
+aimButton.addEventListener("blur",()=>{
+  if (aimKey!==null) setAim(false);
+});
 fireButton.addEventListener("pointerdown",event=>{
   beginFire(event);
   if (firePointer===event.pointerId) fireButton.setPointerCapture(event.pointerId);
@@ -507,6 +539,9 @@ window.addEventListener("blur", () => {
   jumpBuffer=0;
   moveVelocity.set(0,0);
   setAim(false);
+});
+document.addEventListener("visibilitychange",()=>{
+  if (document.hidden) setAim(false);
 });
 let yaw = .15;
 let pitch = .19;
