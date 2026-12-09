@@ -1,4 +1,4 @@
-const bindings={jump:0,crouch:1,interact:2,aim:6,fire:7,sprint:10};
+const bindings={jump:0,crouch:1,interact:2,prone:3,aim:6,fire:7,sprint:10};
 
 function readStick(axes,offset,output) {
   const x=axes[offset] ?? 0;
