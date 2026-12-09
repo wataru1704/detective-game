@@ -1,5 +1,35 @@
 import * as THREE from "three";
 
+// Position targets in character space (metres), with pelvis pitch in radians.
+// Each row gives the pelvis, both wrists, the right and left ankles, chest pitch and palm contact.
+const flat=[.15,.28,1.51,.23,.085,.87,.08,-.53,.075,-.55,-.025,1];
+const riseFrames=[
+  [0,flat],
+  [.22,[.27,.23,1.32,.24,.08,.64,.081,-.51,.08,-.46,-.30,1]],
+  [.43,[.42,.04,1.20,.24,.08,.64,.083,.22,.12,-.48,-.16,1]],
+  [.65,[.61,.035,.54,.29,.31,.46,.083,.22,.13,-.48,-.095,.16]],
+  [.77,[.73,.04,.29,.25,.54,.23,.083,.22,.20,-.26,-.06,0]],
+  [.86,[.83,.04,.18,.25,.69,.15,.083,.22,.13,-.11,-.06,0]],
+  [1,[.94,0,0,.24,.91,.06,.082,.025,.082,-.04,0,0]],
+];
+const diveFrames=[
+  [0,[.90,0,.08,.26,.84,.20,.08,-.15,.09,.14,.06,0]],
+  [.17,[.73,.09,.39,.30,.87,.30,.082,-.19,.25,-.36,.10,0]],
+  [.39,[.53,.11,.98,.25,.62,.79,.19,-.57,.33,-.52,.04,0]],
+  [.61,[.29,.18,1.41,.22,.17,.94,.14,-.54,.20,-.53,-.08,.48]],
+  [.73,[.24,.23,1.46,.23,.08,.94,.10,-.54,.115,-.54,-.14,1]],
+  [1,flat],
+];
+
+function groundPoseAt(frames,progress) {
+  const index=frames.findIndex(([time])=>time>=progress);
+  if (index===0) return frames[0][1];
+  const [start,previous]=frames[index-1];
+  const [end,next]=frames[index];
+  const t=(progress-start)/(end-start);
+  return previous.map((value,i)=>THREE.MathUtils.lerp(value,next[i],t));
+}
+
 // Exterior shapes for a fictional game prop. Coordinates are local to the
 // character rig and used only for rendering.
 function createSidearmProp(material) {
@@ -98,8 +128,9 @@ export function createActionPose(model,player,material) {
   const wristY=new THREE.Vector3(0,-wristX.z,wristX.y);
   const wristZ=new THREE.Vector3().crossVectors(wristX,wristY);
   const wristPose=new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(wristX,wristY,wristZ));
-  const proneAxis=new THREE.Vector3(1,0,0);
-  const proneTilt=new THREE.Quaternion();
+  const palmPoints=["Right","Left"].map(side=>bone(side+"HandMiddle1"));
+  const sidewaysAxis=new THREE.Vector3(1,0,0);
+  const groundFootTilt=new THREE.Quaternion();
   function orient(joint,from,to,weight) {
     remember(joint);
     const delta=new THREE.Quaternion().setFromUnitVectors(from.normalize(),to.normalize());
@@ -138,7 +169,51 @@ export function createActionPose(model,player,material) {
     joint.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,angle));
     joint.updateWorldMatrix(false,true);
   }
-  function update(dt,{crouch,jump,takeoff,descent,land,travel,aim,pitch,prone=0,reach=0}) {
+  function groundPose(diveProgress,riseProgress) {
+    const diving=diveProgress!==null;
+    const progress=diving ? diveProgress : riseProgress;
+    const [hipY,hipZ,lean,handX,handY,handZ,rightY,rightZ,leftY,leftZ,chest,plant]=
+      groundPoseAt(diving ? diveFrames : riseFrames,progress);
+    const weight=diving ? THREE.MathUtils.smoothstep(progress,0,.24)
+      : 1-THREE.MathUtils.smoothstep(progress,.78,1);
+    if (weight<.002) return;
+    const facing=player.getWorldQuaternion(new THREE.Quaternion());
+    const soles=legs.map(([, , ankle])=>ankle.getWorldQuaternion(new THREE.Quaternion()));
+    remember(hips);
+    const pelvis=player.worldToLocal(world(hips));
+    const shift=diving ? 0 : -.06*Math.sin(Math.PI*progress);
+    pelvis.lerp(new THREE.Vector3(shift,hipY,hipZ),weight);
+    hips.position.copy(hips.parent.worldToLocal(player.localToWorld(pelvis)));
+    pitchJoint(hips,lean*weight);
+    torso.forEach((joint,index)=>pitchJoint(joint,chest*weight*[.44,.36,.20][index]));
+    pitchJoint(head,-.23*lean*weight);
+    for (const [i,arm] of arms.entries()) {
+      const side=i===0?-1:1;
+      const [, , wrist]=arm;
+      const target=player.localToWorld(new THREE.Vector3(side*handX,handY,handZ+(1-plant)*side*.04));
+      const elbow=player.localToWorld(new THREE.Vector3(side*(handX+.15),handY+.13,handZ-.24));
+      bend(arm,target,elbow,weight);
+      if (plant>.002) {
+        const direction=world(palmPoints[i]).sub(world(wrist));
+        const forward=new THREE.Vector3(0,-.12,1).applyQuaternion(facing);
+        orient(wrist,direction,forward,weight*plant);
+      }
+
+      const leg=legs[i], ankle=leg[2];
+      const footY=i===0 ? rightY : leftY;
+      const footZ=i===0 ? rightZ : leftZ;
+      const knee=player.localToWorld(new THREE.Vector3(side*.18,Math.max(.09,hipY-.24),Math.max(hipZ,footZ)+.29));
+      bend(leg,player.localToWorld(new THREE.Vector3(side*.133,footY,footZ)),knee,weight);
+      // Keep the stepping sole level while the trailing foot rolls onto its toes.
+      const footPitch=diving ? lean*.90 : lean*(i===0 ? 1-THREE.MathUtils.smoothstep(progress,.15,.44) : .90);
+      const sole=groundFootTilt.setFromAxisAngle(sidewaysAxis,footPitch*weight)
+        .premultiply(facing).multiply(facing.clone().invert()).multiply(soles[i]);
+      const localSole=ankle.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(sole);
+      remember(ankle);
+      ankle.quaternion.copy(localSole);
+    }
+  }
+  function update(dt,{crouch,jump,takeoff,descent,land,travel,aim,pitch,diveProgress=null,riseProgress=1}) {
     shotAge+=dt;
     aimWeight=THREE.MathUtils.damp(aimWeight,Number(aim),18,dt);
     player.updateMatrixWorld(true);
@@ -175,23 +250,9 @@ export function createActionPose(model,player,material) {
         bend(arm,player.localToWorld(target),player.localToWorld(new THREE.Vector3(side*.43,.97-.19*crouch,-.21)),weight);
       }
     }
-    if (prone>.002) {
-      remember(model);
-      model.quaternion.premultiply(proneTilt.setFromAxisAngle(proneAxis,1.52*prone));
-      model.position.y+=.125*prone;
-      model.position.z-=.59*prone;
-      model.updateWorldMatrix(false,true);
-      pitchJoint(head,-.27*prone);
-      for (const [i,arm] of arms.entries()) {
-        const side=i===0?-1:1;
-        const target=player.localToWorld(new THREE.Vector3(side*(.23-.05*reach),.095+.23*reach,.88+.16*reach));
-        const elbow=player.localToWorld(new THREE.Vector3(side*.38,.10+.24*reach,.61));
-        bend(arm,target,elbow,prone);
-        pitchJoint(legs[i][0],(i===0?.11:-.05)*prone*reach);
-        pitchJoint(legs[i][1],-(i===0?.22:.12)*prone*reach);
-      }
-    }
-    if (aimWeight>.012 && prone<.25) {
+    const groundAction=diveProgress!==null || riseProgress<1;
+    if (groundAction) groundPose(diveProgress,riseProgress);
+    if (aimWeight>.012 && !groundAction) {
       const recoil=.033*(1-THREE.MathUtils.smoothstep(shotAge,0,.075));
       const hand=new THREE.Vector3(-.205,1.38-.34*crouch+.40*Math.sin(pitch),.52-recoil);
       bend(arms[0],player.localToWorld(hand.clone()),player.localToWorld(new THREE.Vector3(-.38,.92,.17)),aimWeight);
@@ -211,7 +272,7 @@ export function createActionPose(model,player,material) {
       prop.rotation.set(-pitch,0,0);
       prop.position.add(new THREE.Vector3(.012,.009,.073).applyEuler(prop.rotation));
     }
-    prop.visible=aimWeight>.42 && prone<.25;
+    prop.visible=aimWeight>.42 && !groundAction;
     flash.visible=shotAge<.034;
     bolt.visible=shotAge<.055;
     mark.visible=mark.userData.hit && shotAge<.095;
