@@ -6,7 +6,8 @@ import { createInvestigationRoom, investigationLocations } from "./interior.js?v
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
 import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
 import { lengthenRunningStride } from "./plateau-running.js?v=1";
-import { createActionPose } from "./plateau-actions.js?v=3";
+import { createActionPose } from "./plateau-actions.js?v=4";
+import { createGamepadInput } from "./plateau-gamepad.js?v=1";
 import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiRoofDetails, addKannaiSideStreet, addKannaiStorefronts, finishSurveyMaterials } from "./plateau-streetscape.js?v=4";
 
 const view = document.querySelector("#street-view");
@@ -18,6 +19,7 @@ const reticle = document.querySelector("#reticle");
 const crouchButton = document.querySelector("#crouch");
 const jumpButton = document.querySelector("#jump");
 const aimButton = document.querySelector("#aim");
+const gamepadHelp = document.querySelector("#gamepad-help");
 const fireButton = document.querySelector("#fire");
 const map = document.querySelector("#map");
 const ctx = map.getContext("2d");
@@ -369,10 +371,14 @@ let actionPose;
 let crouched=false;
 let crouchWeight=0;
 let aiming=false;
+let gamepadAim=false;
+let gamepadFire=false;
+let gamepadSprint=false;
 let aimPointer=null;
 let aimKey=null;
 let verticalSpeed=0;
 let jumpHeight=0;
+let landingTime=0;
 let jumpBuffer=0;
 let shotBuffer=0;
 let firePointer=null;
@@ -418,6 +424,8 @@ function setAim(value) {
   if (!value) {
     aimPointer=null;
     aimKey=null;
+    gamepadAim=false;
+    gamepadFire=false;
   }
   if (!actionPose || aiming===value) return;
   aiming=value;
@@ -509,6 +517,9 @@ window.addEventListener("keydown", event => {
 });
 window.addEventListener("keyup", event => keys.delete(event.code));
 const joystick = new THREE.Vector2();
+const padMove=new THREE.Vector2();
+const padLook=new THREE.Vector2();
+const gamepad=createGamepadInput(padMove,padLook);
 const held = (...list) => list.some(key => keys.has(key));
 function releaseStick() {
   joystick.set(0,0);
@@ -575,6 +586,36 @@ document.addEventListener("pointerlockchange",()=>{
   if (document.pointerLockElement!==canvas && aiming) setAim(false);
 });
 
+function updateGamepad(dt) {
+  const focused=!document.hidden && document.hasFocus();
+  const {connected,buttons,pressed}=gamepad.read(focused);
+  if (gamepadHelp.hidden===connected) gamepadHelp.hidden=!connected;
+  if (evidence.open) {
+    if (pressed.interact || pressed.crouch) evidence.close();
+    padMove.set(0,0);
+    gamepadSprint=false;
+    return;
+  }
+  if (gamepadAim && !buttons.aim) setAim(false);
+  if (pressed.aim && !aiming) {
+    gamepadAim=true;
+    setAim(true);
+  }
+  gamepadFire=buttons.fire;
+  if (pressed.fire) requestShot();
+  if (pressed.sprint) gamepadSprint=!gamepadSprint;
+  if (padMove.lengthSq()<.0225) gamepadSprint=false;
+  if (pressed.jump) jump();
+  if (pressed.crouch) {
+    toggleCrouch();
+    gamepadSprint=false;
+  }
+  if (pressed.interact && !interact.hidden) interact.click();
+  const sensitivity=aiming ? 1.48 : 2.65;
+  yaw-=padLook.x*sensitivity*dt;
+  pitch=THREE.MathUtils.clamp(pitch+padLook.y*sensitivity*.70*dt,aiming?-.87:-.05,aiming?.87:.75);
+}
+
 function canMoveTo(x,z) {
   if (blocked(x,z,playerRadius)) return false;
   if (activeRoom) return true;
@@ -586,11 +627,11 @@ function canMoveTo(x,z) {
 }
 
 function move(dt) {
-  const x = Number(held("KeyD","ArrowRight"))-Number(held("KeyA","ArrowLeft"))+joystick.x;
-  const z = Number(held("KeyW","ArrowUp"))-Number(held("KeyS","ArrowDown"))+joystick.y;
+  const x = Number(held("KeyD","ArrowRight"))-Number(held("KeyA","ArrowLeft"))+joystick.x+padMove.x;
+  const z = Number(held("KeyW","ArrowUp"))-Number(held("KeyS","ArrowDown"))+joystick.y-padMove.y;
   const magnitude = Math.hypot(x,z);
   const moving=!evidence.open && magnitude>.13;
-  const sprint=!activeRoom && !crouched && (held("ShiftLeft","ShiftRight") || joystick.length()>.88);
+  const sprint=!activeRoom && !crouched && (held("ShiftLeft","ShiftRight") || joystick.length()>.88 || gamepadSprint);
   const airborne=jumpHeight>0;
   const gait=locomotion[sprint && !aiming ? "Run" : "Walk"];
   let speed=gait.speed*(sprint && !aiming ? pace.run : activeRoom ? pace.indoorWalk : pace.outdoorWalk);
@@ -639,6 +680,7 @@ function move(dt) {
     if (jumpHeight===0) verticalSpeed=0;
   }
   if (Boolean(priorJump)!==Boolean(jumpHeight)) canvas.dataset.airborne=String(jumpHeight>0);
+  landingTime=priorJump>0 && jumpHeight===0 ? .23 : Math.max(0,landingTime-dt);
   const ground=THREE.MathUtils.damp(player.position.y-priorJump,floorHeight(player.position.x,player.position.z),21,dt);
   player.position.y=ground+jumpHeight;
   playerShadow.position.y=shadowRestHeight-jumpHeight;
@@ -700,7 +742,7 @@ const aimRay=new THREE.Raycaster();
 const center=new THREE.Vector2(0,0);
 function updateShot(now) {
   if (now>=nextShot) reticle.removeAttribute("data-hit");
-  if (!aiming || evidence.open || now<nextShot || (firePointer===null && now>=shotBuffer)) return;
+  if (!aiming || evidence.open || now<nextShot || (!gamepadFire && firePointer===null && now>=shotBuffer)) return;
   shotBuffer=0;
   nextShot=now+shotInterval;
   camera.updateMatrixWorld();
@@ -768,6 +810,7 @@ interact.addEventListener("click", () => {
   jumpBuffer=0;
   jumpHeight=0;
   verticalSpeed=0;
+  landingTime=0;
   moveVelocity.set(0,0);
   player.position.y=floorHeight(player.position.x,player.position.z);
   canvas.dataset.airborne="false";
@@ -987,6 +1030,7 @@ async function start() {
   renderer.setAnimationLoop(now=>{
     const dt=Math.max(0,Math.min(.125,(now-previous)/1000));
     previous=now;
+    updateGamepad(dt);
     actionPose.restore();
     const steps=Math.max(1,Math.ceil(dt/.033));
     const step=dt/steps;
@@ -998,7 +1042,13 @@ async function start() {
     crouchWeight=THREE.MathUtils.damp(crouchWeight,Number(crouched),17,dt);
     officeMarker.rotation.y=now*.0015;
     updateCamera(dt);
-    actionPose.update(dt,{crouch:crouchWeight,jump:THREE.MathUtils.smoothstep(jumpHeight,0,.46),aim:aiming,pitch:-pitch});
+    const jumpPose=THREE.MathUtils.smoothstep(jumpHeight,0,.46);
+    const takeoff=jumpHeight>0 ? THREE.MathUtils.smoothstep(verticalSpeed,0,jumpSpeed) : 0;
+    const descent=jumpHeight>0 ? THREE.MathUtils.smoothstep(-verticalSpeed,0,jumpSpeed)*THREE.MathUtils.smoothstep(jumpHeight,0,.13) : 0;
+    actionPose.update(dt,{
+      crouch:crouchWeight,jump:jumpPose,takeoff,descent,land:Math.sin(Math.PI*landingTime/.23),
+      travel:Math.min(1,moveVelocity.length()/4),aim:aiming,pitch:-pitch,
+    });
     updateShot(now);
     updateInteraction();
     if (now>=nextMap) {

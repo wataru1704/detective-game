@@ -30,6 +30,7 @@ body { margin: 0; overflow: hidden; }
 .area { margin: 0 0 2px; color: var(--gold); font-size: 12px; letter-spacing: .18em; }
 h1 { margin: 0; font-size: 25px; letter-spacing: .05em; }
 #status { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
+#gamepad-help { margin: 9px 0 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
 .navigation {
   top: max(22px, env(safe-area-inset-top));
   right: max(22px, env(safe-area-inset-right));
@@ -89,6 +90,7 @@ dialog button { font: inherit; padding: 6px 14px; cursor: pointer; }
   h1 { font-size: 19px; }
   .area { font-size: 10px; }
   #status { margin-top: 4px; font-size: 11px; }
+  #gamepad-help { margin-top: 5px; font-size: 10px; }
   .navigation { width: 94px; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); padding: 4px; }
   .map-key { font-size: 9px; gap: 3px; }
   .keyboard { display: none; }

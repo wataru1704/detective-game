@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>刑事ゲーム | 関内街区の試作</title>
-  <link rel="stylesheet" href="./plateau-test.css?v=3">
+  <link rel="stylesheet" href="./plateau-test.css?v=4">
   <script type="importmap">
     { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
   </script>
@@ -16,6 +16,7 @@
       <p class="area">横浜・関内</p>
       <h1>事務所周辺</h1>
       <p id="status" role="status">街区と主人公を読み込み中…</p>
+      <p id="gamepad-help" hidden>左スティック 移動 · 右スティック 視点<br>L3 走る · × ジャンプ · ○ しゃがむ<br>□ 調べる · L2 構える · R2 発射</p>
     </header>
     <aside class="navigation" aria-label="街区マップ">
       <button type="button" id="aim" aria-label="構える" aria-pressed="false">構える<small>押している間</small></button>
@@ -47,6 +48,6 @@
       <button>閉じる</button>
     </form>
   </dialog>
-  <script type="module" src="./js/plateau-test.js?v=9"></script>
+  <script type="module" src="./js/plateau-test.js?v=10"></script>
 </body>
 </html>

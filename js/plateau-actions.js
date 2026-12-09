@@ -67,7 +67,8 @@ export function createActionPose(model,player,material) {
   ));
   const fingerAxis=new THREE.Vector3(0,0,1);
   const hips=bone("Hips");
-  const spine=bone("Spine");
+  const torso=[bone("Spine"),bone("Spine1"),bone("Spine2")];
+  const head=bone("Head");
   const legs=["Right","Left"].map(side=>["UpLeg","Leg","Foot"].map(part=>bone(side+part)));
   const prop=createSidearmProp(material);
   const flashOrigin=new THREE.Vector3(0,.030,.176);
@@ -127,15 +128,23 @@ export function createActionPose(model,player,material) {
     }
     saved.clear();
   }
-  function update(dt,{crouch,jump,aim,pitch}) {
+  function pitchJoint(joint,angle) {
+    remember(joint);
+    const axis=new THREE.Vector3(1,0,0)
+      .applyQuaternion(player.getWorldQuaternion(new THREE.Quaternion()))
+      .applyQuaternion(joint.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+    joint.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,angle));
+    joint.updateWorldMatrix(false,true);
+  }
+  function update(dt,{crouch,jump,takeoff,descent,land,travel,aim,pitch}) {
     shotAge+=dt;
     aimWeight=THREE.MathUtils.damp(aimWeight,Number(aim),18,dt);
     player.updateMatrixWorld(true);
-    if (crouch>.002 || jump>.002) {
+    if (Math.max(crouch,jump,takeoff,descent,land)>.002) {
       const feet=legs.map(([, , ankle])=>world(ankle));
       remember(hips);
       const down=world(hips);
-      down.y-=.36*crouch;
+      down.y-=.36*crouch+.082*land;
       hips.position.copy(hips.parent.worldToLocal(down));
       hips.updateWorldMatrix(false,true);
       for (const [i,leg] of legs.entries()) {
@@ -143,13 +152,26 @@ export function createActionPose(model,player,material) {
         const local=player.worldToLocal(feet[i]);
         local.z+=(i===0?.04:-.05)*crouch+(i===0?.18:-.11)*jump;
         local.y+=(i===0?.17:.25)*jump;
-        bend(leg,player.localToWorld(local),player.localToWorld(new THREE.Vector3(i===0?-.14:.14,.43,.55)),Math.min(1,crouch*1.8+jump));
+        bend(leg,player.localToWorld(local),player.localToWorld(new THREE.Vector3(i===0?-.14:.14,.43,.55)),Math.min(1,crouch*1.8+jump+land));
         remember(leg[2]);
         leg[2].quaternion.copy(leg[2].parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(sole));
       }
-      remember(spine);
-      spine.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1,0,0),-.14*crouch));
-      spine.updateWorldMatrix(false,true);
+      const lean=.39*crouch+(.13+.12*travel)*jump-.12*takeoff+.09*descent+.23*land;
+      torso.forEach((joint,index)=>pitchJoint(joint,lean*[.44,.36,.20][index]));
+      pitchJoint(head,-lean*.55);
+      for (const [i,arm] of arms.entries()) {
+        const side=i===0?-1:1;
+        const lift=Math.max(jump,takeoff*.9,descent);
+        const weight=Math.max(.77*crouch,lift,.67*land)*(1-aimWeight);
+        if (weight<.002) continue;
+        const stride=player.worldToLocal(world(arm[2]));
+        const target=new THREE.Vector3(
+          side*(.26+.11*descent+.04*land),
+          .91-.25*crouch+.27*takeoff+.19*jump+.12*descent,
+          .15+.16*crouch+.21*takeoff+.08*land+(i===0?.09:-.07)*travel*jump+stride.z*.26*crouch,
+        );
+        bend(arm,player.localToWorld(target),player.localToWorld(new THREE.Vector3(side*.43,.97-.19*crouch,-.21)),weight);
+      }
     }
     if (aimWeight>.012) {
       const recoil=.033*(1-THREE.MathUtils.smoothstep(shotAge,0,.075));
