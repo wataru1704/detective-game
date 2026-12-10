@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { createGarmentFitting, frontSize, topStyles, trouserStyles } from "./plateau-garments.js?v=1";
 
 const storageKey="kannai-outfit-v1";
 const swatchSize=16;
@@ -28,8 +29,7 @@ async function decodePhoto(file) {
   }
 }
 
-function sampleFabric(photo,crop,includePattern) {
-  const size=includePattern ? swatchSize : 1;
+function sampleFabric(photo,crop,size) {
   const canvas=newCanvas(size,size);
   const context=canvas.getContext("2d");
   context.fillStyle="#888";
@@ -46,11 +46,18 @@ function readOutfit() {
   try {
     const saved=JSON.parse(localStorage.getItem(storageKey));
     const outfit={};
+    const valid=(colors,lengths)=>Array.isArray(colors) && lengths.includes(colors.length) &&
+      colors.every(color=>Number.isInteger(color) && color>=0 && color<=255);
     for (const part of parts) {
       const colors=saved?.[part];
-      if (Array.isArray(colors) && [3,swatchSize**2*3].includes(colors.length) &&
-          colors.every(color=>Number.isInteger(color) && color>=0 && color<=255)) outfit[part]=colors;
+      if (valid(colors,[3,swatchSize**2*3])) outfit[part]=colors;
     }
+    if (topStyles.includes(saved?.top?.style) && saved.top.style!=="suit") {
+      outfit.top={style:saved.top.style};
+      if (valid(saved.top.fabric,[3,swatchSize**2*3])) outfit.top.fabric=saved.top.fabric;
+      if (valid(saved.top.front,[frontSize**2*3])) outfit.top.front=saved.top.front;
+    }
+    if (trouserStyles.includes(saved?.trouserStyle)) outfit.trouserStyle=saved.trouserStyle;
     return outfit;
   } catch {
     return {};
@@ -73,10 +80,12 @@ function outfitMaterial(model) {
   const source=original.map.image;
   const canvas=newCanvas(source.width,source.height);
   const context=canvas.getContext("2d");
+  const fit=createGarmentFitting(garment);
   let originalPixels;
   let customized=null;
   function apply(outfit) {
-    if (!outfit.jacket && !outfit.trousers) {
+    fit(outfit);
+    if ((!outfit.jacket || outfit.top) && !outfit.trousers) {
       garment.material=original;
       customized?.map.dispose();
       customized?.dispose();
@@ -129,6 +138,10 @@ export function setupWardrobe(model,dialog,onOpen) {
   const preview=document.querySelector("#wardrobe-preview");
   const context=preview.getContext("2d");
   const part=document.querySelector("#wardrobe-part");
+  const top=document.querySelector("#wardrobe-top");
+  const trousers=document.querySelector("#wardrobe-trousers");
+  const front=document.querySelector("#wardrobe-front");
+  const frontOption=document.querySelector("#wardrobe-front-option");
   const pattern=document.querySelector("#wardrobe-pattern");
   const applyButton=document.querySelector("#wardrobe-apply");
   const reset=document.querySelector("#wardrobe-reset");
@@ -141,6 +154,12 @@ export function setupWardrobe(model,dialog,onOpen) {
   let drag=null;
   let fileRequest=0;
   apply(outfit);
+
+  function showOptions() {
+    frontOption.hidden=top.value==="suit" || part.value!=="jacket";
+    applyButton.disabled=false;
+  }
+  for (const control of [top,trousers,part]) control.addEventListener("change",showOptions);
 
   function persist() {
     try {
@@ -177,7 +196,6 @@ export function setupWardrobe(model,dialog,onOpen) {
     drag=null;
     preview.width=preview.height=1;
     controls.hidden=true;
-    applyButton.disabled=true;
   }
   function location(event) {
     const rect=preview.getBoundingClientRect();
@@ -190,6 +208,10 @@ export function setupWardrobe(model,dialog,onOpen) {
   open.addEventListener("click",()=>{
     if (!onOpen()) return;
     status.textContent="";
+    top.value=outfit.top?.style ?? "suit";
+    trousers.value=outfit.trouserStyle ?? "straight";
+    front.checked=false;
+    showOptions();
     reset.disabled=!Object.keys(outfit).length;
     dialog.showModal();
   });
@@ -240,8 +262,26 @@ export function setupWardrobe(model,dialog,onOpen) {
     if (crop.width<2 || crop.height<2) selectCenter();
   });
   applyButton.addEventListener("click",()=>{
-    if (!photo || !crop?.width || !crop.height) return;
-    const next={...outfit,[part.value]:sampleFabric(photo,crop,pattern.checked)};
+    const next={...outfit};
+    if (top.value!=="suit") {
+      const same=next.top?.style===top.value;
+      next.top={...(same?next.top:{}),style:top.value,fabric:same?next.top.fabric:next.top?.fabric ?? next.jacket};
+      if (!next.top.fabric) delete next.top.fabric;
+    } else delete next.top;
+    if (trousers.value!=="straight") next.trouserStyle=trousers.value;
+    else delete next.trouserStyle;
+    if (photo && crop?.width && crop.height) {
+      const size=pattern.checked?swatchSize:1;
+      if (part.value==="jacket" && next.top) {
+        if (front.checked) {
+          next.top.front=sampleFabric(photo,crop,frontSize);
+          next.top.fabric??=sampleFabric(photo,crop,1);
+        } else {
+          next.top.fabric=sampleFabric(photo,crop,size);
+          delete next.top.front;
+        }
+      } else next[part.value]=sampleFabric(photo,crop,size);
+    }
     apply(next);
     outfit=next;
     if (persist()) dialog.close();
@@ -253,6 +293,10 @@ export function setupWardrobe(model,dialog,onOpen) {
   reset.addEventListener("click",()=>{
     outfit={};
     apply(outfit);
+    top.value="suit";
+    trousers.value="straight";
+    front.checked=false;
+    showOptions();
     reset.disabled=true;
     status.textContent=persist() ? "元の服に戻しました。" : "元の服に戻しました。保存済みの衣装は削除できませんでした。";
   });

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>刑事ゲーム | 関内街区の試作</title>
-  <link rel="stylesheet" href="./plateau-test.css?v=8">
+  <link rel="stylesheet" href="./plateau-test.css?v=9">
   <script type="importmap">
     { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
   </script>
@@ -53,8 +53,19 @@
   <dialog id="wardrobe" aria-labelledby="wardrobe-title">
     <form method="dialog"><button class="wardrobe-close" aria-label="着せ替えを閉じる">閉じる</button></form>
     <h2 id="wardrobe-title">写真で着せ替え</h2>
-    <p>写真の服の部分を囲み、ジャケットやパンツに色・柄を反映できます。</p>
-    <label for="wardrobe-photo">服の写真を選ぶ</label>
+    <p>写真に近い服の形を選び、服の部分を囲んで反映します。</p>
+    <div class="wardrobe-controls">
+      <label>上の服
+        <select id="wardrobe-top">
+          <option value="suit">スーツ</option><option value="tee">半袖Tシャツ</option>
+          <option value="shirt">長袖シャツ</option><option value="hoodie">パーカー</option><option value="coat">ロングコート</option>
+        </select>
+      </label>
+      <label>パンツの形
+        <select id="wardrobe-trousers"><option value="straight">ストレート</option><option value="slim">細身</option><option value="wide">ワイド</option></select>
+      </label>
+    </div>
+    <label for="wardrobe-photo">服の写真を選ぶ（任意）</label>
     <input type="file" id="wardrobe-photo" accept=".jpg,.jpeg,.png,.webp,.avif,.heic,.heif,image/jpeg,image/png,image/webp,image/avif,image/heic,image/heif">
     <div id="wardrobe-crop" hidden>
       <p id="wardrobe-crop-help">写真で服の部分をドラッグして囲みます。</p>
@@ -62,9 +73,10 @@
       <button type="button" id="wardrobe-center">写真の中央を選ぶ</button>
       <div class="wardrobe-controls">
         <label>反映先
-          <select id="wardrobe-part"><option value="jacket">ジャケット</option><option value="trousers">パンツ</option></select>
+          <select id="wardrobe-part"><option value="jacket">上の服</option><option value="trousers">パンツ</option></select>
         </label>
         <label><input type="checkbox" id="wardrobe-pattern" checked> 柄も反映する</label>
+        <label id="wardrobe-front-option" hidden><input type="checkbox" id="wardrobe-front"> 囲んだプリントを胸元に置く</label>
       </div>
     </div>
     <p id="wardrobe-status" role="status"></p>
@@ -72,8 +84,8 @@
       <button type="button" id="wardrobe-apply" disabled>着替える</button>
       <button type="button" id="wardrobe-reset" disabled>元の服に戻す</button>
     </div>
-    <p class="wardrobe-privacy">写真は送信されません。保存するのは選んだ色・柄だけです。</p>
+    <p class="wardrobe-privacy">写真は送信されません。衣装の種類と選んだ範囲の色・柄をこのブラウザーに保存します。</p>
   </dialog>
-  <script type="module" src="./js/plateau-test.js?v=17"></script>
+  <script type="module" src="./js/plateau-test.js?v=18"></script>
 </body>
 </html>
