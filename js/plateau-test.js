@@ -6,7 +6,7 @@ import { createInvestigationRoom, investigationLocations } from "./interior.js?v
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
 import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
 import { lengthenRunningStride } from "./plateau-running.js?v=1";
-import { createActionPose } from "./plateau-actions.js?v=6";
+import { createActionPose, createCharacterPose, meleeMoves } from "./plateau-actions.js?v=7";
 import { createGamepadInput } from "./plateau-gamepad.js?v=2";
 import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiRoofDetails, addKannaiSideStreet, addKannaiStorefronts, finishSurveyMaterials } from "./plateau-streetscape.js?v=5";
 
@@ -372,6 +372,8 @@ let shotBuffer=0;
 let firePointer=null;
 let shots=0;
 let nextShot=0;
+let melee=null;
+let hits=0;
 const jumpSpeed=4.15;
 const jumpGravity=12.6;
 const shotInterval=135;
@@ -384,6 +386,7 @@ const pedestrians = [];
 const pedestrianDirection = new THREE.Vector3();
 const pedestrianPoint = new THREE.Vector3();
 const playerContact = new THREE.Vector3();
+const hitMeshOwner=new WeakMap();
 function play(name) {
   const next = actions.get(name);
   if (next===current) return;
@@ -407,11 +410,11 @@ function setCrouch(value) {
   canvas.dataset.crouched=String(value);
 }
 function toggleCrouch() {
-  if (!actionPose || evidence.open || jumpHeight>0 || prone || gettingUp()) return;
+  if (!actionPose || evidence.open || jumpHeight>0 || prone || gettingUp() || melee) return;
   setCrouch(!crouched);
 }
 function toggleProne() {
-  if (!actionPose || evidence.open || jumpHeight>0 || diveTime>0 || postureTime>0) return;
+  if (!actionPose || evidence.open || jumpHeight>0 || diveTime>0 || postureTime>0 || melee) return;
   if (!prone) {
     const running=!activeRoom && sprintRequested() && !aiming && moveVelocity.lengthSq()>4;
     const heading=running ? Math.atan2(moveVelocity.x,moveVelocity.y) : player.rotation.y;
@@ -433,11 +436,11 @@ function toggleProne() {
   proneButton.disabled=true;
   proneButton.setAttribute("aria-pressed",String(prone));
   proneButton.textContent=prone ? "起きる" : "伏せる";
-  for (const button of [crouchButton,jumpButton,aimButton]) button.disabled=true;
+  for (const button of [crouchButton,jumpButton,aimButton,fireButton]) button.disabled=true;
   canvas.dataset.prone=String(prone);
 }
 function jump() {
-  if (!actionPose || evidence.open || crouched || prone || gettingUp()) return;
+  if (!actionPose || evidence.open || crouched || prone || gettingUp() || melee) return;
   if (jumpHeight===0 || verticalSpeed<0) jumpBuffer=.13;
 }
 function setAim(value) {
@@ -449,11 +452,12 @@ function setAim(value) {
     gamepadFire=false;
   }
   if (!actionPose || aiming===value) return;
+  if (value) finishMelee();
   aiming=value;
   shotBuffer=0;
   firePointer=null;
   aimButton.setAttribute("aria-pressed",String(value));
-  fireButton.hidden=!value;
+  fireButton.textContent=value ? "発射" : "攻撃";
   reticle.hidden=!value;
   if (!value) reticle.removeAttribute("data-hit");
   canvas.dataset.aiming=String(value);
@@ -471,8 +475,29 @@ function toggleAim() {
 function requestShot() {
   if (aiming && !evidence.open) shotBuffer=performance.now()+shotInterval;
 }
+function requestAttack() {
+  if (!actionPose || evidence.open || aiming || jumpHeight>0 || verticalSpeed>0 || prone || gettingUp()) return;
+  if (melee) {
+    melee.queued=Math.min(melee.queued+1,meleeMoves.length-1-melee.index);
+    return;
+  }
+  setCrouch(false);
+  jumpBuffer=0;
+  landingTime=0;
+  moveVelocity.set(0,0);
+  const x=Number(held("KeyD","ArrowRight"))-Number(held("KeyA","ArrowLeft"))+joystick.x+padMove.x;
+  const z=Number(held("KeyW","ArrowUp"))-Number(held("KeyS","ArrowDown"))+joystick.y-padMove.y;
+  if (Math.hypot(x,z)>.18) player.rotation.y=Math.atan2(x,-z)+yaw;
+  melee={index:0,age:0,queued:0};
+  canvas.dataset.combo="1";
+  fireButton.dataset.combo="1";
+}
 function beginFire(event) {
-  if (!aiming || evidence.open || event.button!==0 || firePointer!==null) return;
+  if (evidence.open || event.button!==0 || firePointer!==null) return;
+  if (!aiming) {
+    requestAttack();
+    return;
+  }
   firePointer=event.pointerId;
   requestShot();
 }
@@ -520,11 +545,12 @@ aimButton.addEventListener("blur",()=>{
   if (aimKey!==null) setAim(false);
 });
 fireButton.addEventListener("pointerdown",event=>{
+  event.preventDefault();
   beginFire(event);
   if (firePointer===event.pointerId) fireButton.setPointerCapture(event.pointerId);
 });
 fireButton.addEventListener("lostpointercapture",endFire);
-fireButton.addEventListener("click",event=>{ if (event.detail===0) requestShot(); });
+fireButton.addEventListener("click",event=>{ if (event.detail===0) (aiming ? requestShot : requestAttack)(); });
 window.addEventListener("pointerup",endFire);
 window.addEventListener("pointercancel",endFire);
 window.addEventListener("mouseup",event=>{
@@ -539,6 +565,7 @@ window.addEventListener("keydown", event => {
   if (event.code==="KeyE") interact.click();
   if (event.code==="KeyC") toggleCrouch();
   if (event.code==="KeyZ") toggleProne();
+  if (event.code==="KeyF") (aiming ? requestShot : requestAttack)();
   if (spaceJumps) jump();
   if (event.code==="KeyQ") toggleAim();
   if (event.code==="Escape") setAim(false);
@@ -591,7 +618,7 @@ canvas.addEventListener("pointerdown", event => {
   if (event.pointerType==="mouse" && aiming) { beginFire(event); return; }
   if (drag) return;
   canvas.setPointerCapture(event.pointerId);
-  drag = event;
+  drag = {pointerId:event.pointerId,x:event.clientX,y:event.clientY,distance:0};
 });
 canvas.addEventListener("pointermove", event => {
   if (document.pointerLockElement===canvas) {
@@ -605,9 +632,15 @@ canvas.addEventListener("pointermove", event => {
     return;
   }
   if (!drag || drag.pointerId !== event.pointerId) return;
-  yaw -= (event.clientX-drag.clientX)*.008;
-  pitch = THREE.MathUtils.clamp(pitch+(event.clientY-drag.clientY)*.005,aiming?-.87:-.05,aiming?.87:.75);
-  drag = event;
+  const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
+  drag.distance+=Math.hypot(dx,dy);
+  yaw -= dx*.008;
+  pitch = THREE.MathUtils.clamp(pitch+dy*.005,aiming?-.87:-.05,aiming?.87:.75);
+  drag.x=event.clientX;
+  drag.y=event.clientY;
+});
+canvas.addEventListener("pointerup",event=>{
+  if (!aiming && event.pointerType==="mouse" && event.button===0 && drag?.pointerId===event.pointerId && drag.distance<7) requestAttack();
 });
 canvas.addEventListener("lostpointercapture", () => { drag = null; });
 document.addEventListener("pointerlockchange",()=>{
@@ -630,7 +663,7 @@ function updateGamepad(dt) {
     setAim(true);
   }
   gamepadFire=buttons.fire;
-  if (pressed.fire) requestShot();
+  if (pressed.fire) (aiming ? requestShot : requestAttack)();
   if (pressed.sprint) gamepadSprint=!gamepadSprint;
   if (padMove.lengthSq()<.0225) gamepadSprint=false;
   if (pressed.jump) jump();
@@ -648,10 +681,10 @@ function updateGamepad(dt) {
 function canMoveTo(x,z) {
   if (blocked(x,z,playerRadius)) return false;
   if (activeRoom) return true;
-  return pedestrians.every(({body})=>{
+  return pedestrians.every(({body,health})=>{
     const currentDistance=Math.hypot(player.position.x-body.position.x,player.position.z-body.position.z);
     const nextDistance=Math.hypot(x-body.position.x,z-body.position.z);
-    return nextDistance>=actorClearance || nextDistance>currentDistance+.00001;
+    return nextDistance>=(health===0 ? .37 : actorClearance) || nextDistance>currentDistance+.00001;
   });
 }
 
@@ -660,6 +693,57 @@ const proneOffsets=[-.58,-.20,.18,.56,.94];
 function canLieAt(x,z,heading) {
   const forwardX=Math.sin(heading),forwardZ=Math.cos(heading);
   return proneOffsets.every(offset=>canMoveTo(x+forwardX*offset,z+forwardZ*offset));
+}
+
+function finishMelee() {
+  if (!melee) return;
+  melee=null;
+  canvas.dataset.combo="0";
+  delete fireButton.dataset.combo;
+}
+
+function resolveMelee(move) {
+  if (activeRoom) return;
+  const {x,z}=player.position;
+  const forwardX=Math.sin(player.rotation.y),forwardZ=Math.cos(player.rotation.y);
+  let target,closest=Infinity;
+  for (const pedestrian of pedestrians) {
+    if (!pedestrian.health) continue;
+    const dx=pedestrian.body.position.x-x,dz=pedestrian.body.position.z-z;
+    const distance=Math.hypot(dx,dz);
+    if (distance<.001 || distance>move.range || distance>=closest || dx*forwardX+dz*forwardZ<distance*.64) continue;
+    const probes=Math.ceil(distance/.14);
+    if (Array.from({length:probes},(_,i)=>(i+1)/(probes+1))
+      .some(t=>blocked(x+dx*t,z+dz*t,.075))) continue;
+    target=pedestrian;
+    closest=distance;
+  }
+  if (target) damagePedestrian(target,move.damage,move.kind,
+    (target.body.position.x-x)/closest,(target.body.position.z-z)/closest);
+}
+
+function moveMelee(dt) {
+  const move=meleeMoves[melee.index];
+  const next=Math.min(move.duration,melee.age+dt);
+  const advance=age=>THREE.MathUtils.smoothstep(age,0,move.impact+.035);
+  const step=move.travel*(advance(next)-advance(melee.age));
+  if (step>0) {
+    const x=player.position.x+Math.sin(player.rotation.y)*step;
+    const z=player.position.z+Math.cos(player.rotation.y)*step;
+    if (canMoveTo(x,z)) { player.position.x=x; player.position.z=z; }
+  }
+  if (melee.age<move.impact && next>=move.impact) resolveMelee(move);
+  melee.age=next;
+  if (next>=move.duration) {
+    if (melee.queued>0) {
+      melee={index:melee.index+1,age:0,queued:melee.queued-1};
+      canvas.dataset.combo=String(melee.index+1);
+      fireButton.dataset.combo=canvas.dataset.combo;
+    } else finishMelee();
+  }
+  player.position.y=THREE.MathUtils.damp(player.position.y,floorHeight(player.position.x,player.position.z),21,dt);
+  play("Idle");
+  current.setEffectiveTimeScale(1);
 }
 
 function moveProne(dt) {
@@ -689,7 +773,7 @@ function moveProne(dt) {
   postureTime=Math.max(0,postureTime-dt);
   if ((diving || changingPosture) && diveTime===0 && postureTime===0) {
     proneButton.disabled=false;
-    for (const button of [crouchButton,jumpButton,aimButton]) button.disabled=prone;
+    for (const button of [crouchButton,jumpButton,aimButton,fireButton]) button.disabled=prone;
   }
   player.position.y=THREE.MathUtils.damp(ground,floorHeight(player.position.x,player.position.z),21,dt)+diveHeight;
   playerShadow.position.y=shadowRestHeight-diveHeight;
@@ -698,6 +782,10 @@ function moveProne(dt) {
 }
 
 function move(dt) {
+  if (melee) {
+    moveMelee(dt);
+    return;
+  }
   if (prone || gettingUp()) {
     moveProne(dt);
     return;
@@ -830,6 +918,8 @@ function updateShot(now) {
   const targets=scene.children.filter(object=>object!==player && object!==sky && object.visible && !object.isLight);
   const hit=aimRay.intersectObjects(targets,true).find(item=>item.object.isMesh && item.object.visible && !item.object.userData.shotEffect);
   const point=hit?.point ?? aimRay.ray.at(aimRay.far,new THREE.Vector3());
+  const pedestrian=hitMeshOwner.get(hit?.object);
+  if (pedestrian) damagePedestrian(pedestrian,34,"flinch",aimRay.ray.direction.x,aimRay.ray.direction.z);
   actionPose.fire(scene,point,Boolean(hit));
   reticle.toggleAttribute("data-hit",Boolean(hit));
   canvas.dataset.shots=String(++shots);
@@ -842,7 +932,7 @@ let lastYaw, lastPitch, lastRotation;
 
 function updateInteraction() {
   action = null;
-  if (prone || gettingUp()) {
+  if (prone || gettingUp() || melee) {
     interact.hidden=true;
     return;
   }
@@ -1017,22 +1107,80 @@ function addPedestrian(source,{model,start,end,radius,phase,height,tint}) {
   const straight=route.curves[0].getLength();
   const distance=straight*phase;
   route.getPoint(distance/length,body.position);
-  pedestrians.push({
+  const pedestrian={
     body, animation, walk, route, length, pace:stride*scale/clip.duration,
-    distance,straight,clearance:1,
-  });
+    distance,straight,clearance:1,health:100,received:0,reaction:null,
+    pose:createCharacterPose(scene,body), displacement:new THREE.Vector3(),
+  };
+  scene.traverse(mesh=>{ if (mesh.isSkinnedMesh) hitMeshOwner.set(mesh,pedestrian); });
+  pedestrians.push(pedestrian);
   canvas.dataset.pedestrians = String(pedestrians.length);
+}
+
+function damagePedestrian(pedestrian,amount,kind,dx,dz) {
+  if (!pedestrian.health) return;
+  const {body}=pedestrian;
+  const length=Math.hypot(dx,dz);
+  if (length>.001) { dx/=length; dz/=length; }
+  const forwardX=Math.sin(body.rotation.y),forwardZ=Math.cos(body.rotation.y);
+  const front=dx*forwardX+dz*forwardZ;
+  const lateral=dx*forwardZ-dz*forwardX;
+  pedestrian.health=Math.max(0,pedestrian.health-amount);
+  pedestrian.received++;
+  const down=pedestrian.health===0;
+  if (down) {
+    kind=Math.abs(lateral)>.71 ? "side" : front>.48 ? "front" : front<-.53 ? "back" : "knees";
+    if (kind==="front" && pedestrian.received%2===1) kind="knees";
+    if (blocked(body.position.x+dx*.62,body.position.z+dz*.62,.21)) kind="knees";
+  }
+  pedestrian.reaction={
+    age:0,kind,front,side:Math.abs(lateral)>.12 ? Math.sign(lateral) : pedestrian.received%2 ? 1 : -1,
+    down,dx,dz,speed:down ? 2.15 : kind==="glance" ? .51 : .79,
+  };
+  canvas.dataset.hits=String(++hits);
+}
+
+function pedestrianSpace(pedestrian,x,z) {
+  if (blocked(x,z,pedestrianRadius)) return false;
+  const current=pedestrian.body.position;
+  const clears=(other,radius)=>{
+    const distance=Math.hypot(x-other.x,z-other.z);
+    return distance>=radius || distance>Math.hypot(current.x-other.x,current.z-other.z)+.00001;
+  };
+  return clears(player.position,actorClearance) && pedestrians.every(other=>
+    other===pedestrian || clears(other.body.position,pedestrianRadius*2));
+}
+
+function movePedestrianReaction(pedestrian,dt) {
+  const {body,reaction,displacement,walk,animation}=pedestrian;
+  reaction.age+=dt;
+  const speed=reaction.speed*Math.max(0,1-reaction.age/(reaction.down?.60:.26));
+  const dx=reaction.dx*dt*speed,dz=reaction.dz*dt*speed;
+  const x=body.position.x+dx,z=body.position.z+dz;
+  if (speed>0 && pedestrianSpace(pedestrian,x,z)) {
+    displacement.x+=dx;
+    displacement.z+=dz;
+    body.position.set(x,floorHeight(x,z),z);
+  }
+  if (!reaction.down && reaction.age>.52) pedestrian.reaction=null;
+  walk.setEffectiveTimeScale(0);
+  animation.update(dt);
 }
 
 function updatePedestrians(dt) {
   for (const pedestrian of pedestrians) {
+    if (pedestrian.reaction) {
+      movePedestrianReaction(pedestrian,dt);
+      continue;
+    }
     const { body, animation, walk, route, length, pace, straight } = pedestrian;
     const segment = pedestrian.distance%(length/2);
     const easing = THREE.MathUtils.smoothstep(segment,straight-.65,straight)
       + 1-THREE.MathUtils.smoothstep(segment,0,.65);
     const naturalMotion=1-.37*Math.min(1,easing);
-    const next=(pedestrian.distance+pace*naturalMotion*dt)%length;
-    route.getPoint(next/length,pedestrianPoint);
+    const distance=pedestrian.distance;
+    const next=(distance+pace*naturalMotion*dt)%length;
+    route.getPoint(next/length,pedestrianPoint).add(pedestrian.displacement);
     const separation=(other,radius)=>{
       const current=Math.hypot(body.position.x-other.x,body.position.z-other.z);
       const next=Math.hypot(pedestrianPoint.x-other.x,pedestrianPoint.z-other.z);
@@ -1053,7 +1201,20 @@ function updatePedestrians(dt) {
     pedestrian.distance = (pedestrian.distance+pace*motion*dt)%length;
     const fraction = pedestrian.distance/length;
     route.getPoint(fraction,pedestrianPoint);
-    body.position.copy(pedestrianPoint);
+    const spacing=Math.exp(-4*dt);
+    const x=pedestrianPoint.x+pedestrian.displacement.x*spacing;
+    const z=pedestrianPoint.z+pedestrian.displacement.z*spacing;
+    const returning=pedestrian.displacement.lengthSq()>.000001;
+    if (!returning || pedestrianSpace(pedestrian,x,z)) {
+      pedestrian.displacement.multiplyScalar(spacing);
+      body.position.set(x,floorHeight(x,z),z);
+    } else if (pedestrianSpace(pedestrian,pedestrianPoint.x+pedestrian.displacement.x,pedestrianPoint.z+pedestrian.displacement.z)) {
+      body.position.set(pedestrianPoint.x+pedestrian.displacement.x,body.position.y,pedestrianPoint.z+pedestrian.displacement.z);
+    } else {
+      pedestrian.distance=distance;
+      walk.setEffectiveTimeScale(0);
+      continue;
+    }
     route.getTangent(fraction,pedestrianDirection);
     body.rotation.y = Math.atan2(pedestrianDirection.x,pedestrianDirection.z);
     walk.setEffectiveTimeScale(motion);
@@ -1097,6 +1258,8 @@ async function start() {
   canvas.dataset.airborne="false";
   canvas.dataset.aiming="false";
   canvas.dataset.shots="0";
+  canvas.dataset.combo="0";
+  canvas.dataset.hits="0";
   play("Idle");
   buildMap();
   canvas.dataset.buildings=String(footprints.length);
@@ -1124,6 +1287,7 @@ async function start() {
     previous=now;
     updateGamepad(dt);
     actionPose.restore();
+    if (!activeRoom) for (const pedestrian of pedestrians) pedestrian.pose?.restore();
     const steps=Math.max(1,Math.ceil(dt/.033));
     const step=dt/steps;
     for (let i=0;i<steps;i++) {
@@ -1146,8 +1310,11 @@ async function start() {
     actionPose.update(dt,{
       crouch:crouchWeight,jump:jumpPose,takeoff,descent,land:Math.sin(Math.PI*landingTime/.23),
       diveProgress,riseProgress,
-      travel:Math.min(1,moveVelocity.length()/4),aim:aiming,pitch:-pitch,
+      travel:Math.min(1,moveVelocity.length()/4),aim:aiming,pitch:-pitch,melee,
     });
+    if (!activeRoom) for (const pedestrian of pedestrians) {
+      if (pedestrian.reaction) pedestrian.pose.react(pedestrian.reaction);
+    }
     updateShot(now);
     updateInteraction();
     if (now>=nextMap) {
