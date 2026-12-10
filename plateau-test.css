@@ -12,7 +12,7 @@
 body { margin: 0; overflow: hidden; }
 #street-view, .hud { position: fixed; inset: 0; }
 #street-view canvas { display: block; width: 100%; height: 100%; }
-#street-view, #street-view canvas, .stick, .touch-actions, .touch-actions button, #aim, #interact { touch-action: none; }
+#street-view, #street-view canvas, .stick, .touch-actions, .touch-actions button, #aim, #interact, #wardrobe-open, #wardrobe-preview { touch-action: none; }
 .hud { pointer-events: none; }
 .location, .navigation, .controls, .source {
   position: absolute;
@@ -86,6 +86,28 @@ dialog::backdrop { background: #0b1514a8; }
 dialog h2 { margin: 0; }
 dialog p { line-height: 1.75; }
 dialog button { font: inherit; padding: 6px 14px; cursor: pointer; }
+#wardrobe-open, #wardrobe button {
+  border: 1px solid #c0dec67a;
+  border-radius: 4px;
+  background: #263b36;
+  color: inherit;
+  font: inherit;
+  min-height: 38px;
+  padding: 5px 10px;
+}
+#wardrobe-open { margin-top: 7px; font-size: 12px; }
+#wardrobe { width: min(460px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
+#wardrobe h2 { padding-right: 62px; font-size: 20px; }
+#wardrobe .wardrobe-close { float: right; }
+#wardrobe p { margin: 8px 0; font-size: 13px; }
+#wardrobe-photo { display: block; max-width: 100%; margin: 6px 0; font: inherit; }
+#wardrobe-preview { display: block; max-width: 100%; max-height: min(38dvh, 340px); width: auto; height: auto; cursor: crosshair; }
+#wardrobe-center { margin-top: 6px; }
+.wardrobe-controls, .wardrobe-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
+.wardrobe-controls select { font: inherit; padding: 5px; }
+#wardrobe-apply { background: var(--gold); color: #172523; font-weight: 700; }
+#wardrobe button:disabled, #wardrobe-open:disabled { opacity: .55; }
+.wardrobe-privacy { color: var(--muted); }
 @media (pointer: coarse), (max-width: 700px) {
   .location { top: 12px; left: max(12px, env(safe-area-inset-left)); min-width: 0; padding: 9px 12px; }
   h1 { font-size: 19px; }

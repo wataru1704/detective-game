@@ -8,16 +8,19 @@ import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=2026
 import { lengthenRunningStride } from "./plateau-running.js?v=1";
 import { createActionPose, createCharacterPose, meleeMoves } from "./plateau-actions.js?v=7";
 import { createGamepadInput } from "./plateau-gamepad.js?v=2";
+import { setupWardrobe } from "./plateau-wardrobe.js?v=1";
 import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiRoofDetails, addKannaiSideStreet, addKannaiStorefronts, finishSurveyMaterials } from "./plateau-streetscape.js?v=5";
 
 const view = document.querySelector("#street-view");
 const status = document.querySelector("#status");
 const interact = document.querySelector("#interact");
 const evidence = document.querySelector("#evidence");
+const wardrobe = document.querySelector("#wardrobe");
+const modalOpen=()=>evidence.open || wardrobe.open;
 // Safari also exposes pinch gestures through its native gesture events.
 for (const type of ["gesturestart","gesturechange"]) {
   document.addEventListener(type,event=>{
-    if (!evidence.open && !event.target.closest?.("a") && event.cancelable) event.preventDefault();
+    if (!modalOpen() && !event.target.closest?.("a") && event.cancelable) event.preventDefault();
   },{passive:false});
 }
 const stick = document.querySelector("#stick");
@@ -582,7 +585,7 @@ window.addEventListener("mouseup",event=>{
   if (event.button===0 && !(event.buttons&1)) firePointer=null;
 });
 window.addEventListener("keydown", event => {
-  if (evidence.open) return;
+  if (modalOpen()) return;
   if (moves.includes(event.code)) { event.preventDefault(); keys.add(event.code); }
   const spaceJumps=event.code==="Space" && !event.target.closest?.("button,a");
   if (spaceJumps) event.preventDefault();
@@ -676,8 +679,9 @@ function updateGamepad(dt) {
   const focused=!document.hidden && document.hasFocus();
   const {connected,buttons,pressed}=gamepad.read(focused);
   if (gamepadHelp.hidden===connected) gamepadHelp.hidden=!connected;
-  if (evidence.open) {
-    if (pressed.interact || pressed.crouch) evidence.close();
+  if (modalOpen()) {
+    if (pressed.crouch && wardrobe.open) wardrobe.close();
+    else if ((pressed.interact || pressed.crouch) && evidence.open) evidence.close();
     padMove.set(0,0);
     gamepadSprint=false;
     return;
@@ -969,7 +973,7 @@ function updateInteraction() {
       if (clue) action={type:"clue",label:found.has(clue.id)?"読み返す":"調べる",clue};
     }
   } else if (distanceTo({x:office.standX,z:office.z})<office.reach) action={type:"enter",label:"事務所に入る"};
-  interact.hidden = !action || evidence.open;
+  interact.hidden = !action || modalOpen();
   if (action && interact.textContent!==action.label) interact.textContent=action.label;
 }
 
@@ -1420,6 +1424,19 @@ async function start() {
   mixer=new THREE.AnimationMixer(model);
   actions=new Map(detective.animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
   actionPose=createActionPose(model,player,material);
+  setupWardrobe(model,wardrobe,()=>{
+    if (evidence.open) return false;
+    keys.clear();
+    stickPointer=null;
+    releaseStick();
+    padMove.set(0,0);
+    gamepadSprint=false;
+    jumpBuffer=0;
+    moveVelocity.set(0,0);
+    finishMelee();
+    setAim(false);
+    return true;
+  });
   canvas.dataset.crouched="false";
   canvas.dataset.prone="false";
   canvas.dataset.diving="false";
