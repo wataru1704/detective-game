@@ -4,7 +4,7 @@ import { clone as cloneSkeleton } from "https://unpkg.com/three@0.160.0/examples
 import { createFootShadow } from "./detective-appearance.js?v=1";
 import { createInvestigationRoom, investigationLocations } from "./interior.js?v=3";
 import { createProceduralSurfaceMaps } from "./surface-maps.js?v=20260822l";
-import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20260906a";
+import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=20261210a";
 import { lengthenRunningStride } from "./plateau-running.js?v=1";
 import { createActionPose, createCharacterPose, meleeMoves } from "./plateau-actions.js?v=7";
 import { createGamepadInput } from "./plateau-gamepad.js?v=2";
@@ -122,7 +122,8 @@ function box(name, mat, x, y, z, w, h, d, parent = street) {
   return mesh;
 }
 
-const bounds = { left: -32, right: 61, top: -42, bottom: 27 };
+const bounds = { left: -32, right: 85, top: -87, bottom: 89 };
+const avenueNorth=-83,avenueSouth=86;
 const playerHeight = 1.78;
 const office = { x: 6.16, z: 10, standX: 7.05, reach: 1.8 };
 const roomData = investigationLocations.get(45);
@@ -132,11 +133,14 @@ let room;
 let activeRoom = false;
 const found = new Set();
 
-box("asphalt", road, 8, -.075, 0, 190, .15, 185);
+box("asphalt", road, (bounds.left+bounds.right)/2,-.075,(bounds.top+bounds.bottom)/2,
+  bounds.right-bounds.left+22,.15,bounds.bottom-bounds.top+22);
 const sidewalks = [
   [5.95, 8.00, -24, 26], [28.95, 31.1, -24, 26],
   [-32, 5.95, 21.45, 23.8], [-32, 5.95, -21.6, -19.25],
   [31.1, 61, 13.65, 16], [31.1, 61, -16, -13.55],
+  [5.95,8,-86,-24], [28.5,30.4,-86,-24],
+  [16.25,18.25,26,87], [29.0,30.95,26,87],
 ];
 for (const [left, right, top, bottom] of sidewalks) {
   box("sidewalk", pavement, (left + right) / 2, .055, (top + bottom) / 2, right - left, .11, bottom - top);
@@ -189,13 +193,30 @@ for (const x of [8, 28.95]) {
   }
 }
 for (const x of [9.1,27.8]) {
-  for (const [start,end] of [[-39,-18],[-13,20],[25,34]]) {
+  for (const [start,end] of [[-24,-18],[-13,20]]) {
     box("road shoulder marking",paint,x,.008,(start+end)/2,.09,.009,end-start);
   }
 }
-for (let z = -37; z < 25; z += 5.6) {
+for (let z = -20; z < 19; z += 5.6) {
   if (Math.abs(z + 15.5) < 3 || Math.abs(z - 22.5) < 3) continue;
   box("lane dash", paint, 18.5, .009, z, .12, .01, 2.65);
+}
+const avenueSurface=material(0x414548,.96,{...surfaces.asphalt,normalScale:new THREE.Vector2(.29,.29)});
+for (const [north,south,left,right] of [[-86,-24,8,28.5],[26,87,18.25,29]]) {
+  const laneSurface=new THREE.PlaneGeometry(right-left,south-north).rotateX(-Math.PI/2);
+  const uv=laneSurface.getAttribute("uv");
+  for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)*(right-left)/200,uv.getY(i)*(south-north)/200);
+  const lane=new THREE.Mesh(laneSurface,avenueSurface);
+  lane.position.set((left+right)/2,.003,(north+south)/2);
+  lane.receiveShadow=true;
+  street.add(lane);
+  for (const x of [left,right]) {
+    box("Avenue curb",edge,x,.045,(north+south)/2,.13,.09,south-north);
+    box("Avenue edge marking",paint,x+(x===left?.26:-.26),.009,(north+south)/2,.085,.009,south-north);
+  }
+  for (let z=north+3;z<south-1;z+=5.6) {
+    box("Avenue lane dash",paint,(left+right)/2,.012,z,.10,.009,2.5);
+  }
 }
 for (const [x, z, width, depth] of [[10,-4,1.7,2.5],[23,-11,2.8,.87],[14,14,2.0,1.4],[11,2,.84,.7]]) {
   const repair = box("patched asphalt", patch, x,.006,z,width,.012,depth);
@@ -218,31 +239,27 @@ addKannaiStorefronts(THREE,street,material,surfacePattern,box,obstacle);
 addKannaiSideStreet(THREE,street,material,surfacePattern,box,obstacle,surfaces.asphalt);
 
 const poleShape = new THREE.CylinderGeometry(.055, .08, 4.9, 10);
-for (const [x, z] of [[7.83,-10],[7.83,20],[29.10,-20],[29.10,10]]) {
+for (const [x, z] of [[7.83,-10],[7.83,20],[29.10,-20],[29.10,10],
+  [7.83,-48],[29.32,-61],[7.83,-73],[29.32,36],[17.98,61],[29.32,80]]) {
   const pole = new THREE.Mesh(poleShape, metal);
   pole.position.set(x, 2.56, z);
   pole.castShadow = true;
   street.add(pole);
-  const offset = x < 18 ? .48 : -.48;
+  const offset = x < 20 ? .48 : -.48;
   box("lamp arm", metal, x+offset*.55,4.97,z,1.15,.075,.075);
   box("lamp fitting", concrete, x+offset*1.55,4.94,z,.39,.13,.20);
   obstacle(x,z,.22,.22);
 }
 const trees = [[7.18,-19],[7.15,24.65],[30.0,-22],[30.12,20.2],[39.45,14.93],[51.30,14.94],[-15.5,22.38],[-7.85,22.40]];
+trees.push([7.57,-39],[7.66,-60],[7.57,-78],[29.48,-50],[29.48,-72],[17.15,38],[17.15,58],[17.15,76],[29.91,43],[29.91,67]);
 for (const [x,z] of trees) obstacle(x,z,.76,.76);
 
-const parking = [[10.2,-8],[26.8,2],[27.0,17]];
+const parking = [[10.2,-8],[27.15,2]];
 for (const [x,z] of parking) obstacle(x,z,2.1,4.4);
 createRealisticStreetAssets({
   THREE, scene:street, groundY:.11, vehiclePlacements:[],
   vegetationPlacements:trees.map(([x,z]) => ({x,z})),
 });
-createRealisticStreetAssets({
-  THREE, scene:street, groundY:0,
-  vehiclePlacements:parking.map(([x,z],i) => ({ x,z,rotation:i===0 ? Math.PI : 0 })),
-  vegetationPlacements:[],
-});
-
 const officeCladding = material(0xa18e7b,.88,surfaces.concrete);
 const glazing = surfacePattern(128,128,draw => {
   const gradient = draw.createLinearGradient(0,5,95,128);
@@ -383,6 +400,8 @@ const actorClearance=playerRadius+pedestrianRadius;
 const runningReach=1.24;
 const pace={ outdoorWalk:1.40, indoorWalk:1.02, outdoorRun:1.34, indoorRun:.80, aim:2.25, aimSprint:3.15, indoorAim:1.75 };
 const pedestrians = [];
+const traffic=[];
+const knockdownLifetime=180000;
 const pedestrianDirection = new THREE.Vector3();
 const pedestrianPoint = new THREE.Vector3();
 const playerContact = new THREE.Vector3();
@@ -681,6 +700,7 @@ function updateGamepad(dt) {
 function canMoveTo(x,z) {
   if (blocked(x,z,playerRadius)) return false;
   if (activeRoom) return true;
+  if (traffic.some(car=>carTouches(car,x,z,playerRadius))) return false;
   return pedestrians.every(({body,health})=>{
     const currentDistance=Math.hypot(player.position.x-body.position.x,player.position.z-body.position.z);
     const nextDistance=Math.hypot(x-body.position.x,z-body.position.z);
@@ -995,11 +1015,20 @@ const mapBase = document.createElement("canvas");
 mapBase.width=map.width;
 mapBase.height=map.height;
 const mapCtx=mapBase.getContext("2d");
-const sx = x => (x-bounds.left)*map.width/(bounds.right-bounds.left);
-const sz = z => (z-bounds.top)*map.height/(bounds.bottom-bounds.top);
+const mapScale=Math.min(map.width/(bounds.right-bounds.left),map.height/(bounds.bottom-bounds.top));
+const mapLeft=(map.width-(bounds.right-bounds.left)*mapScale)/2;
+const mapTop=(map.height-(bounds.bottom-bounds.top)*mapScale)/2;
+const sx=x=>mapLeft+(x-bounds.left)*mapScale;
+const sz=z=>mapTop+(z-bounds.top)*mapScale;
 function buildMap() {
-  mapCtx.fillStyle="#485d59";
+  mapCtx.fillStyle="#223b38";
   mapCtx.fillRect(0,0,map.width,map.height);
+  mapCtx.fillStyle="#485d59";
+  mapCtx.fillRect(sx(bounds.left),sz(bounds.top),sx(bounds.right)-sx(bounds.left),sz(bounds.bottom)-sz(bounds.top));
+  mapCtx.fillStyle="#647874";
+  for (const [left,right,top,bottom] of sidewalks) {
+    mapCtx.fillRect(sx(left),sz(top),sx(right)-sx(left),sz(bottom)-sz(top));
+  }
   mapCtx.fillStyle="#263f3a";
   for (const points of footprints) {
     mapCtx.beginPath();
@@ -1010,6 +1039,8 @@ function buildMap() {
 }
 function drawMap() {
   ctx.drawImage(mapBase,0,0);
+  ctx.fillStyle="#a8bbbd";
+  for (const {body:{position}} of traffic) ctx.fillRect(sx(position.x)-1,sz(position.z)-1,2,2);
   ctx.fillStyle="#f4ca75";
   ctx.beginPath();
   ctx.arc(sx(office.standX),sz(office.z),5,0,Math.PI*2);
@@ -1019,6 +1050,113 @@ function drawMap() {
   ctx.beginPath();
   ctx.arc(sx(p.x),sz(p.z),4,0,Math.PI*2);
   ctx.fill();
+}
+
+function addTraffic() {
+  const route=new THREE.CurvePath();
+  const point=(x,z)=>new THREE.Vector3(x,0,z);
+  const north=avenueNorth+3,south=avenueSouth-3;
+  const nw=14.7,ne=23.8,sw=20.8,se=26.1;
+  route.add(new THREE.LineCurve3(point(sw,south),point(sw,27)));
+  route.add(new THREE.CubicBezierCurve3(point(sw,27),point(sw,22),point(nw,21),point(nw,15)));
+  route.add(new THREE.LineCurve3(point(nw,15),point(nw,north)));
+  route.add(new THREE.CubicBezierCurve3(point(nw,north),point(nw,north-4.5),point(ne,north-4.5),point(ne,north)));
+  route.add(new THREE.LineCurve3(point(ne,north),point(ne,15)));
+  route.add(new THREE.CubicBezierCurve3(point(ne,15),point(ne,21),point(se,24),point(se,29)));
+  route.add(new THREE.LineCurve3(point(se,29),point(se,south)));
+  route.add(new THREE.CubicBezierCurve3(point(se,south),point(se,south+3.4),point(sw,south+3.4),point(sw,south)));
+  const length=route.getLength();
+  const brakeGeometry=new THREE.BoxGeometry(.26,.085,.075);
+  const brakeDim=new THREE.MeshStandardMaterial({color:0x711c25,roughness:.47});
+  const brakeLit=new THREE.MeshStandardMaterial({color:0xd02f31,emissive:0xea2722,emissiveIntensity:1.4,roughness:.43});
+  const vehiclePlacements=parking.map(([x,z],i)=>({x,z,rotation:i===0 ? Math.PI : 0}));
+  for (const [offset,cruise] of [[.19,6.0],[.42,5.35],[.66,5.8],[.9,6.1]]) {
+    vehiclePlacements.push({x:0,z:0,onReady(body,spec){
+      const car={body,route,length,distance:length*offset,speed:0,cruise,
+        halfWidth:spec.width*.5,halfLength:spec.length*.5,heading:0,braking:false,brakeLights:[]};
+      for (const side of [-1,1]) {
+        const lamp=new THREE.Mesh(brakeGeometry,brakeDim);
+        lamp.position.set(side*spec.width*.36,.63,-car.halfLength+.09);
+        body.add(lamp);
+        car.brakeLights.push(lamp);
+      }
+      car.brakeMaterials={dim:brakeDim,lit:brakeLit};
+      const shadow=createFootShadow(THREE);
+      shadow.scale.set(3.3,spec.length/.68+1.1,1);
+      body.add(shadow);
+      traffic.push(car);
+      placeCar(car);
+      street.add(body);
+      canvas.dataset.traffic=String(traffic.length);
+    }});
+  }
+  createRealisticStreetAssets({THREE,scene:street,groundY:0,vehiclePlacements,vegetationPlacements:[]});
+}
+
+const trafficPosition=new THREE.Vector3();
+const trafficForward=new THREE.Vector3();
+function carHeading(route,fraction) {
+  route.getTangent(fraction,trafficForward);
+  return Math.atan2(trafficForward.x,trafficForward.z);
+}
+function placeCar(car) {
+  const fraction=car.distance/car.length;
+  car.route.getPoint(fraction,car.body.position);
+  car.heading=carHeading(car.route,fraction);
+  car.body.rotation.y=car.heading;
+}
+
+function circleTouchesCar(x,z,radius,cx,cz,heading,halfWidth,halfLength) {
+  const dx=x-cx,dz=z-cz,sin=Math.sin(heading),cos=Math.cos(heading);
+  const side=Math.max(0,Math.abs(dx*cos-dz*sin)-halfWidth);
+  const along=Math.max(0,Math.abs(dx*sin+dz*cos)-halfLength);
+  return side*side+along*along<radius*radius;
+}
+
+function carTouches(car,x,z,radius) {
+  const {position}=car.body;
+  return circleTouchesCar(x,z,radius,position.x,position.z,car.heading,car.halfWidth,car.halfLength);
+}
+
+function updateTraffic(dt) {
+  const people=pedestrians.map(({body,health})=>({x:body.position.x,z:body.position.z,radius:health ? .46 : .84}));
+  if (!activeRoom) {
+    people.push({x:player.position.x,z:player.position.z,radius:.49});
+    if (prone || gettingUp()) for (const offset of [-.48,.75]) {
+      people.push({x:player.position.x+offset*Math.sin(player.rotation.y),
+        z:player.position.z+offset*Math.cos(player.rotation.y),radius:.41});
+    }
+  }
+  for (const car of traffic) {
+    const {body,route,length,distance,cruise,halfWidth,halfLength}=car;
+    const turnDistance=Math.min(Math.abs(avenueNorth+3-body.position.z),Math.abs(avenueSouth-3-body.position.z));
+    const endLimit=THREE.MathUtils.lerp(2.15,cruise,THREE.MathUtils.smoothstep(turnDistance,1,10));
+    const bendLimit=THREE.MathUtils.lerp(4.0,cruise,THREE.MathUtils.smoothstep(Math.abs(body.position.z-22),6,16));
+    const cruiseLimit=Math.min(endLimit,bendLimit);
+    let clearance=Infinity;
+    const sight=Math.max(8,car.speed*car.speed/6+3);
+    for (let ahead=0;ahead<=sight;ahead+=.47) {
+      const fraction=((distance+ahead)%length)/length;
+      route.getPoint(fraction,trafficPosition);
+      const heading=carHeading(route,fraction);
+      const {x,z}=trafficPosition;
+      const blockedAhead=people.some(p=>circleTouchesCar(p.x,p.z,p.radius,x,z,heading,halfWidth,halfLength)) ||
+        traffic.some(other=>other!==car && circleTouchesCar(other.body.position.x,other.body.position.z,
+          Math.hypot(other.halfWidth,other.halfLength),x,z,heading,halfWidth,halfLength));
+      if (blockedAhead) { clearance=Math.max(0,ahead-1.04); break; }
+    }
+    const goal=Math.min(cruiseLimit,Math.sqrt(clearance*6.4));
+    const braking=goal<car.speed-.15 || goal===0;
+    if (braking!==car.braking) {
+      car.braking=braking;
+      for (const lamp of car.brakeLights) lamp.material=braking ? car.brakeMaterials.lit : car.brakeMaterials.dim;
+    }
+    car.speed+=THREE.MathUtils.clamp(goal-car.speed,-7.5*dt,1.8*dt);
+    const advance=Math.min(clearance,car.speed*dt);
+    if (advance<=0) { car.speed=0; continue; }
+    car.distance=(distance+advance)%length;
+    placeCar(car);
+  }
 }
 
 function pedestrianRoute(start,end,radius) {
@@ -1075,18 +1213,20 @@ function extractStride(clip) {
   return { stride, heading:Math.atan2(dx,dz) };
 }
 
-function addPedestrian(source,{model,start,end,radius,phase,height,tint}) {
+function addPedestrian(source,{model,start,end,radius,phase,height,tint,crossing=false}) {
   const scene=cloneSkeleton(source.scene);
+  const ownedMaterials=[];
   if (tint) scene.traverse(mesh=>{
     if (!mesh.isMesh || !mesh.name.startsWith("Outfit_original")) return;
     mesh.material=mesh.material.clone();
     mesh.material.color.setHex(tint);
+    ownedMaterials.push(mesh.material);
   });
   const route = pedestrianRoute(start,end,radius);
   const length = route.getLength();
   for (let distance=0; distance<length; distance+=.15) {
     const p = route.getPoint(distance/length);
-    if (blocked(p.x,p.z,pedestrianRadius) || floorHeight(p.x,p.z)!==.11) {
+    if (blocked(p.x,p.z,pedestrianRadius) || (!crossing && floorHeight(p.x,p.z)!==.11)) {
       throw new Error(`Pedestrian route for ${model} leaves the clear sidewalk at ${p.x.toFixed(2)}, ${p.z.toFixed(2)}.`);
     }
   }
@@ -1097,7 +1237,8 @@ function addPedestrian(source,{model,start,end,radius,phase,height,tint}) {
   body.name = model;
   body.add(scene);
   street.add(body);
-  body.add(createFootShadow(THREE));
+  const shadow=createFootShadow(THREE);
+  body.add(shadow);
   const scale = fitWalkingModel(scene,height);
   scene.rotation.y = -heading;
   const animation = new THREE.AnimationMixer(scene);
@@ -1107,9 +1248,10 @@ function addPedestrian(source,{model,start,end,radius,phase,height,tint}) {
   const straight=route.curves[0].getLength();
   const distance=straight*phase;
   route.getPoint(distance/length,body.position);
+  body.position.y=floorHeight(body.position.x,body.position.z);
   const pedestrian={
-    body, animation, walk, route, length, pace:stride*scale/clip.duration,
-    distance,straight,clearance:1,health:100,received:0,reaction:null,
+    body, animation, walk, route, length, shadow, ownedMaterials, pace:stride*scale/clip.duration,
+    distance,straight,clearance:1,health:100,received:0,reaction:null,removeAt:Infinity,
     pose:createCharacterPose(scene,body), displacement:new THREE.Vector3(),
   };
   scene.traverse(mesh=>{ if (mesh.isSkinnedMesh) hitMeshOwner.set(mesh,pedestrian); });
@@ -1129,6 +1271,7 @@ function damagePedestrian(pedestrian,amount,kind,dx,dz) {
   pedestrian.received++;
   const down=pedestrian.health===0;
   if (down) {
+    pedestrian.removeAt=performance.now()+knockdownLifetime;
     kind=Math.abs(lateral)>.71 ? "side" : front>.48 ? "front" : front<-.53 ? "back" : "knees";
     if (kind==="front" && pedestrian.received%2===1) kind="knees";
     if (blocked(body.position.x+dx*.62,body.position.z+dz*.62,.21)) kind="knees";
@@ -1140,8 +1283,25 @@ function damagePedestrian(pedestrian,amount,kind,dx,dz) {
   canvas.dataset.hits=String(++hits);
 }
 
+function removeExpiredPedestrians(now) {
+  for (let i=pedestrians.length-1;i>=0;i--) {
+    const pedestrian=pedestrians[i];
+    if (now<pedestrian.removeAt) continue;
+    pedestrian.pose.restore();
+    pedestrian.animation.stopAllAction();
+    pedestrian.animation.uncacheRoot(pedestrian.animation.getRoot());
+    pedestrian.body.removeFromParent();
+    pedestrian.shadow.geometry.dispose();
+    pedestrian.shadow.material.dispose();
+    pedestrian.ownedMaterials.forEach(material=>material.dispose());
+    pedestrians.splice(i,1);
+    canvas.dataset.pedestrians=String(pedestrians.length);
+  }
+}
+
 function pedestrianSpace(pedestrian,x,z) {
   if (blocked(x,z,pedestrianRadius)) return false;
+  if (traffic.some(car=>carTouches(car,x,z,pedestrianRadius))) return false;
   const current=pedestrian.body.position;
   const clears=(other,radius)=>{
     const distance=Math.hypot(x-other.x,z-other.z);
@@ -1196,7 +1356,9 @@ function updatePedestrians(dt) {
     }
     const clearance=Math.min(separation(playerContact,actorClearance),...pedestrians.filter(other=>other!==pedestrian)
       .map(other=>separation(other.body.position,pedestrianRadius*2)));
-    pedestrian.clearance=Math.min(clearance,THREE.MathUtils.damp(pedestrian.clearance,clearance,12,dt));
+    const clearOfCars=traffic.every(car=>!carTouches(car,pedestrianPoint.x,pedestrianPoint.z,pedestrianRadius+.08));
+    const safeClearance=clearOfCars ? clearance : 0;
+    pedestrian.clearance=Math.min(safeClearance,THREE.MathUtils.damp(pedestrian.clearance,safeClearance,12,dt));
     const motion=naturalMotion*pedestrian.clearance;
     pedestrian.distance = (pedestrian.distance+pace*motion*dt)%length;
     const fraction = pedestrian.distance/length;
@@ -1261,6 +1423,7 @@ async function start() {
   canvas.dataset.combo="0";
   canvas.dataset.hits="0";
   play("Idle");
+  addTraffic();
   buildMap();
   canvas.dataset.buildings=String(footprints.length);
   canvas.dataset.location="street";
@@ -1274,6 +1437,10 @@ async function start() {
     {model:"mia",start:[32.45,14.60],end:[34.65,14.60],radius:.30,phase:.60,height:1.63,tint:0x9aa8b7},
     {model:"kenji",start:[40.8,14.48],end:[47.1,14.48],radius:.30,phase:.30,height:1.73,tint:0x758592},
     {model:"mia",start:[37,-13.95],end:[47.2,-13.95],radius:.27,phase:.55,height:1.57,tint:0xb5a47c},
+    {model:"kenji",start:[7.47,22.48],end:[29.22,22.48],radius:.27,phase:.26,height:1.73,crossing:true},
+    {model:"mei",start:[7.46,-15.48],end:[29.59,-15.48],radius:.28,phase:.65,height:1.62,crossing:true},
+    {model:"mia",start:[6.66,-54],end:[6.66,-64.2],radius:.25,phase:.35,height:1.61},
+    {model:"kenji",start:[17.62,42],end:[17.62,55.8],radius:.26,phase:.49,height:1.72},
   ];
   for (const model of new Set(routes.map(route=>route.model))) {
     loader.loadAsync(`./assets/plateau-${model}.glb`).then(source=>{
@@ -1285,6 +1452,7 @@ async function start() {
   renderer.setAnimationLoop(now=>{
     const dt=Math.max(0,Math.min(.125,(now-previous)/1000));
     previous=now;
+    removeExpiredPedestrians(now);
     updateGamepad(dt);
     actionPose.restore();
     if (!activeRoom) for (const pedestrian of pedestrians) pedestrian.pose?.restore();
@@ -1293,6 +1461,7 @@ async function start() {
     for (let i=0;i<steps;i++) {
       move(step);
       mixer.update(step);
+      updateTraffic(step);
       if (!activeRoom) updatePedestrians(step);
     }
     crouchWeight=THREE.MathUtils.damp(crouchWeight,Number(crouched),17,dt);
