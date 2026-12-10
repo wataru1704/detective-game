@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>刑事ゲーム | 関内街区の試作</title>
-  <link rel="stylesheet" href="./plateau-test.css?v=5">
+  <link rel="stylesheet" href="./plateau-test.css?v=6">
   <script type="importmap">
     { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
   </script>
@@ -16,7 +16,7 @@
       <p class="area">横浜・関内</p>
       <h1>事務所周辺</h1>
       <p id="status" role="status">街区と主人公を読み込み中…</p>
-      <p id="gamepad-help" hidden>左スティック 移動 · 右スティック 視点<br>L3 走る · × ジャンプ · ○ しゃがむ · △ 伏せる<br>□ 調べる · L2 構える · R2 発射</p>
+      <p id="gamepad-help" hidden>左スティック 移動 · 右スティック 視点<br>L3 走る · × ジャンプ · ○ しゃがむ · △ 伏せる<br>□ 調べる · L2 構える · R2 攻撃／発射</p>
     </header>
     <aside class="navigation" aria-label="街区マップ">
       <button type="button" id="aim" aria-label="構える" aria-pressed="false">構える<small>押している間</small></button>
@@ -24,8 +24,8 @@
       <div class="map-key"><span><i></i> 現在地</span><span><i></i> 事務所</span></div>
     </aside>
     <div class="controls">
-      <span class="keyboard">WASD 移動 · Shift 加速 · C しゃがむ · Space ジャンプ · Z 伏せる<br>右クリック / Q 構える · 左クリック 発射（長押しで連射） · E 調べる</span>
-      <span class="touch">スティックで移動 · 発射長押しで連射</span>
+      <span class="keyboard">WASD 移動 · Shift 加速 · C しゃがむ · Space ジャンプ · Z 伏せる<br>右クリック / Q 構える · 左クリック / F 攻撃／発射 · E 調べる</span>
+      <span class="touch">スティックで移動 · 攻撃を続けて押すとコンボ</span>
       <a href="./3d-test.html">既存の3D版へ</a>
     </div>
     <div id="stick" class="stick" aria-label="移動スティック"><span></span></div>
@@ -34,7 +34,7 @@
       <button type="button" id="crouch" aria-pressed="false">しゃがむ</button>
       <button type="button" id="jump">ジャンプ</button>
       <button type="button" id="prone" aria-pressed="false">伏せる</button>
-      <button type="button" id="fire" hidden>発射</button>
+      <button type="button" id="fire">攻撃</button>
     </div>
     <button type="button" id="interact" hidden>入る</button>
     <footer class="source">
@@ -49,6 +49,6 @@
       <button>閉じる</button>
     </form>
   </dialog>
-  <script type="module" src="./js/plateau-test.js?v=13"></script>
+  <script type="module" src="./js/plateau-test.js?v=14"></script>
 </body>
 </html>
