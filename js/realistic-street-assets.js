@@ -201,7 +201,7 @@ function createVehicles({ THREE, scene, placements, groundY, diagnostics }) {
       maxZ: placement.z + halfZ,
     });
 
-    [-1, 1].forEach((front) => {
+    if (!placement.onReady) [-1, 1].forEach((front) => {
       plateEntries.push({
         matrix: makeMatrix(
           THREE,
@@ -265,7 +265,20 @@ function createVehicles({ THREE, scene, placements, groundY, diagnostics }) {
           diagnostics.vehicleMeshesCollapsed += compactedVehicle.meshesCollapsed;
           diagnostics.vehicleModelDrawCalls += compactedVehicle.drawCallsAfter;
           diagnostics.drawCalls += compactedVehicle.drawCallsAfter;
-          scene.add(vehicle);
+          if (placement.onReady) {
+            const mount=new THREE.Group();
+            mount.name=vehicle.name;
+            vehicle.position.x-=placement.x;
+            vehicle.position.z-=placement.z;
+            mount.add(vehicle);
+            for (const direction of [-1,1]) {
+              const plate=new THREE.Mesh(new THREE.BoxGeometry(.34,.17,.018),plateMaterial);
+              plate.position.set(0,.47,direction*(spec.length/2+.012));
+              mount.add(plate);
+            }
+            mount.position.set(placement.x,0,placement.z);
+            placement.onReady(mount,spec);
+          } else scene.add(vehicle);
         });
 
         diagnostics.modelsLoaded += 1;
