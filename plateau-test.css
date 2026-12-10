@@ -101,6 +101,7 @@ dialog button { font: inherit; padding: 6px 14px; cursor: pointer; }
 #wardrobe .wardrobe-close { float: right; }
 #wardrobe p { margin: 8px 0; font-size: 13px; }
 #wardrobe-photo { display: block; max-width: 100%; margin: 6px 0; font: inherit; }
+#wardrobe label[for="wardrobe-photo"] { display: block; margin-top: 13px; }
 #wardrobe-preview { display: block; max-width: 100%; max-height: min(38dvh, 340px); width: auto; height: auto; cursor: crosshair; }
 #wardrobe-center { margin-top: 6px; }
 .wardrobe-controls, .wardrobe-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 8px; }
