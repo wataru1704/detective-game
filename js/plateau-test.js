@@ -14,6 +14,12 @@ const view = document.querySelector("#street-view");
 const status = document.querySelector("#status");
 const interact = document.querySelector("#interact");
 const evidence = document.querySelector("#evidence");
+// Safari also exposes pinch gestures through its native gesture events.
+for (const type of ["gesturestart","gesturechange"]) {
+  document.addEventListener(type,event=>{
+    if (!evidence.open && !event.target.closest?.("a") && event.cancelable) event.preventDefault();
+  },{passive:false});
+}
 const stick = document.querySelector("#stick");
 const reticle = document.querySelector("#reticle");
 const crouchButton = document.querySelector("#crouch");
