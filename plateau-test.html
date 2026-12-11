@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>刑事ゲーム | 関内街区の試作</title>
-  <link rel="stylesheet" href="./plateau-test.css?v=9">
+  <link rel="stylesheet" href="./plateau-test.css?v=10">
   <script type="importmap">
     { "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js" } }
   </script>
@@ -53,6 +53,18 @@
   <dialog id="wardrobe" aria-labelledby="wardrobe-title">
     <form method="dialog"><button class="wardrobe-close" aria-label="着せ替えを閉じる">閉じる</button></form>
     <h2 id="wardrobe-title">写真で着せ替え</h2>
+    <details class="wardrobe-code-panel">
+      <summary>AIの衣装コードを使う</summary>
+      <p>このプロンプトと服の写真を画像対応のAIに送り、返ってきた衣装コードを貼り付けます。</p>
+      <label for="wardrobe-prompt">AIに送るプロンプト</label>
+      <textarea id="wardrobe-prompt" rows="3" readonly></textarea>
+      <button type="button" id="wardrobe-copy">プロンプトをコピー</button>
+      <label for="wardrobe-code">AIが返した衣装コード</label>
+      <textarea id="wardrobe-code" rows="4" maxlength="2400" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder='{"version":1,"top":…,"pants":…}'></textarea>
+      <button type="button" id="wardrobe-code-apply">コードで着替える</button>
+      <p id="wardrobe-code-status" role="status"></p>
+      <p class="wardrobe-privacy">AIに送った写真は、そのサービスの設定に従って扱われます。</p>
+    </details>
     <p>写真に近い服の形を選び、服の部分を囲んで反映します。</p>
     <div class="wardrobe-controls">
       <label>上の服
@@ -84,8 +96,8 @@
       <button type="button" id="wardrobe-apply" disabled>着替える</button>
       <button type="button" id="wardrobe-reset" disabled>元の服に戻す</button>
     </div>
-    <p class="wardrobe-privacy">写真は送信されません。衣装の種類と選んだ範囲の色・柄をこのブラウザーに保存します。</p>
+    <p class="wardrobe-privacy">ゲーム内で選んだ写真は端末内で処理します。衣装設定はこのブラウザーに保存されます。</p>
   </dialog>
-  <script type="module" src="./js/plateau-test.js?v=18"></script>
+  <script type="module" src="./js/plateau-test.js?v=19"></script>
 </body>
 </html>

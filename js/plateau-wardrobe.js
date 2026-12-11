@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { createGarmentFitting, frontSize, topStyles, trouserStyles } from "./plateau-garments.js?v=1";
+import { createGarmentFitting, frontSize, topStyles, trouserStyles } from "./plateau-garments.js?v=2";
+import { outfitPrompt, readOutfitCode } from "./plateau-outfit-code.js?v=1";
 
 const storageKey="kannai-outfit-v1";
 const swatchSize=16;
@@ -58,6 +59,13 @@ function readOutfit() {
       if (valid(saved.top.front,[frontSize**2*3])) outfit.top.front=saved.top.front;
     }
     if (trouserStyles.includes(saved?.trouserStyle)) outfit.trouserStyle=saved.trouserStyle;
+    if (saved?.outfitCode) {
+      try {
+        outfit.outfitCode=readOutfitCode(JSON.stringify(saved.outfitCode)).outfitCode;
+      } catch {
+        // Older or invalid imported data can be discarded independently of the saved fabrics.
+      }
+    }
     return outfit;
   } catch {
     return {};
@@ -146,6 +154,9 @@ export function setupWardrobe(model,dialog,onOpen) {
   const applyButton=document.querySelector("#wardrobe-apply");
   const reset=document.querySelector("#wardrobe-reset");
   const status=document.querySelector("#wardrobe-status");
+  const codeInput=document.querySelector("#wardrobe-code");
+  const codeStatus=document.querySelector("#wardrobe-code-status");
+  const promptText=document.querySelector("#wardrobe-prompt");
   const apply=outfitMaterial(model);
   if (!apply) return;
   let outfit=readOutfit();
@@ -154,6 +165,7 @@ export function setupWardrobe(model,dialog,onOpen) {
   let drag=null;
   let fileRequest=0;
   apply(outfit);
+  promptText.value=outfitPrompt;
 
   function showOptions() {
     frontOption.hidden=top.value==="suit" || part.value!=="jacket";
@@ -170,6 +182,37 @@ export function setupWardrobe(model,dialog,onOpen) {
       return false;
     }
   }
+  function wear(next) {
+    apply(next);
+    outfit=next;
+    if (persist()) dialog.close();
+    else {
+      reset.disabled=false;
+      return false;
+    }
+    return true;
+  }
+  document.querySelector("#wardrobe-copy").addEventListener("click",async ()=>{
+    try {
+      await navigator.clipboard.writeText(outfitPrompt);
+      codeStatus.textContent="プロンプトをコピーしました。写真と一緒にAIへ送ってください。";
+    } catch {
+      promptText.focus();
+      promptText.select();
+      codeStatus.textContent="選択した文章をコピーしてください。";
+    }
+  });
+  document.querySelector("#wardrobe-code-apply").addEventListener("click",()=>{
+    let next;
+    try { next=readOutfitCode(codeInput.value); }
+    catch (error) {
+      codeStatus.textContent=error.message;
+      codeInput.focus();
+      return;
+    }
+    codeStatus.textContent="";
+    if (!wear(next)) codeStatus.textContent="着替えました。ブラウザーへの保存ができませんでした。";
+  });
 
   function drawCrop() {
     context.drawImage(photo,0,0);
@@ -208,6 +251,8 @@ export function setupWardrobe(model,dialog,onOpen) {
   open.addEventListener("click",()=>{
     if (!onOpen()) return;
     status.textContent="";
+    codeStatus.textContent="";
+    codeInput.value=outfit.outfitCode ? JSON.stringify(outfit.outfitCode,null,2) : "";
     top.value=outfit.top?.style ?? "suit";
     trousers.value=outfit.trouserStyle ?? "straight";
     front.checked=false;
@@ -263,6 +308,9 @@ export function setupWardrobe(model,dialog,onOpen) {
   });
   applyButton.addEventListener("click",()=>{
     const next={...outfit};
+    if (next.outfitCode && (next.outfitCode.top.style!==top.value || next.outfitCode.pants.cut!==trousers.value)) {
+      delete next.outfitCode;
+    }
     if (top.value!=="suit") {
       const same=next.top?.style===top.value;
       next.top={...(same?next.top:{}),style:top.value,fabric:same?next.top.fabric:next.top?.fabric ?? next.jacket};
@@ -282,11 +330,7 @@ export function setupWardrobe(model,dialog,onOpen) {
         }
       } else next[part.value]=sampleFabric(photo,crop,size);
     }
-    apply(next);
-    outfit=next;
-    if (persist()) dialog.close();
-    else {
-      reset.disabled=false;
+    if (!wear(next)) {
       status.textContent="着替えました。このブラウザーでは次回用の保存ができませんでした。";
     }
   });
@@ -296,6 +340,8 @@ export function setupWardrobe(model,dialog,onOpen) {
     top.value="suit";
     trousers.value="straight";
     front.checked=false;
+    codeInput.value="";
+    codeStatus.textContent="";
     showOptions();
     reset.disabled=true;
     status.textContent=persist() ? "元の服に戻しました。" : "元の服に戻しました。保存済みの衣装は削除できませんでした。";
