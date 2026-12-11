@@ -14,7 +14,7 @@ const sides=["Right","Left"];
 const rgb=(colors,offset=0)=>`rgb(${colors[offset]},${colors[offset+1]},${colors[offset+2]})`;
 const mirror=n=>Math.min(n%32,31-n%32);
 
-function clothTexture(sample,front) {
+function clothTexture(sample,front,details={}) {
   const canvas=document.createElement("canvas");
   canvas.width=canvas.height=textureSize;
   const ctx=canvas.getContext("2d");
@@ -24,6 +24,15 @@ function clothTexture(sample,front) {
     for (let y=0;y<textureSize;y+=4) for (let x=0;x<textureSize;x+=4) {
       ctx.fillStyle=rgb(sample,(mirror(y/4)*16+mirror(x/4))*3);
       ctx.fillRect(x,y,4,4);
+    }
+  }
+  if (details.pattern==="stripes" || details.pattern==="checks") {
+    ctx.fillStyle=details.accent;
+    for (let i=0;i<textureSize;i+=16) ctx.fillRect(i,0,3,textureSize);
+    if (details.pattern==="checks") {
+      ctx.globalAlpha=.72;
+      for (let i=0;i<textureSize;i+=16) ctx.fillRect(0,i,textureSize,4);
+      ctx.globalAlpha=1;
     }
   }
   if (front) {
@@ -40,13 +49,22 @@ function clothTexture(sample,front) {
     pc.putImageData(image,0,0);
     ctx.drawImage(panel,31,50,66,119);
   }
+  if (details.print) {
+    const {text,color,placement}=details.print;
+    const x=placement==="left" ? 84 : placement==="right" ? 44 : 64;
+    ctx.font=placement==="center" ? "bold 15px sans-serif" : "bold 9px sans-serif";
+    ctx.textAlign="center";
+    ctx.textBaseline="middle";
+    ctx.fillStyle=color;
+    ctx.fillText(text,x,75,placement==="center"?71:28);
+  }
   const texture=new THREE.CanvasTexture(canvas);
   texture.colorSpace=THREE.SRGBColorSpace;
   texture.anisotropy=4;
   return texture;
 }
 
-function pantsGeometry(original,style,keepTop) {
+function pantsGeometry(original,style,keepTop,details={}) {
   const result=original.clone();
   const index=original.index;
   const uv=original.getAttribute("uv");
@@ -61,7 +79,7 @@ function pantsGeometry(original,style,keepTop) {
     }
     result.setIndex(triangles);
   }
-  if (style==="straight") return result;
+  if (style==="straight" && !details.width && !details.length) return result;
   const position=result.getAttribute("position");
   for (let i=0;i<position.count;i++) {
     const side=Math.min(uv.getX(i),1-uv.getX(i));
@@ -69,8 +87,9 @@ function pantsGeometry(original,style,keepTop) {
     if (side>.275 || uv.getY(i)>.438 || y<.04 || y>.89) continue;
     const x=position.getX(i);
     const center=Math.sign(x)*THREE.MathUtils.lerp(.116,.088,y/.90);
-    const taper=1+THREE.MathUtils.smoothstep(.89-y,0,.68)*(style==="wide"?.37:-.22);
-    position.setXYZ(i,center+(x-center)*taper,y,.016+(position.getZ(i)-.016)*taper);
+    const taper=1+THREE.MathUtils.smoothstep(.89-y,0,.68)*((style==="wide"?.37:style==="slim"?-.22:0)+(details.width??0)*.16);
+    const height=Math.max(.035,y-(details.length??0)*.01*(1-THREE.MathUtils.smoothstep(y,.07,.60)));
+    position.setXYZ(i,center+(x-center)*taper,height,.016+(position.getZ(i)-.016)*taper);
   }
   result.computeVertexNormals();
   return result;
@@ -78,7 +97,14 @@ function pantsGeometry(original,style,keepTop) {
 
 function makeShirt(outfit,mesh) {
   const style=outfit.top.style;
-  const {hem,room,sleeve,trim}=tops[style];
+  const defaults=tops[style];
+  const details=outfit.outfitCode?.top ?? {};
+  const hem=defaults.hem-(details.length??0)*.01;
+  const room=defaults.room+(details.fit??0)*.024;
+  const sleeve=details.sleeves===undefined ? defaults.sleeve : details.sleeves/100;
+  const trim=defaults.trim;
+  const collar=details.neckline ? details.neckline==="collar" : style==="shirt" || style==="coat";
+  const closure=details.closure ?? (style==="shirt" || style==="coat" ? "buttons" : "none");
   const skeleton=mesh.skeleton;
   const inverse=mesh.bindMatrix.clone().invert();
   const bind=new Map();
@@ -87,7 +113,7 @@ function makeShirt(outfit,mesh) {
     bind.set(name,{i,p:new THREE.Vector3().setFromMatrixPosition(skeleton.boneInverses[i].clone().invert()).applyMatrix4(inverse)});
   }
   const positions=[],uvs=[],indices=[],weights=[],triangles=[];
-  const fabric=clothTexture(outfit.top.fabric ?? [61,73,79],outfit.top.front);
+  const fabric=clothTexture(outfit.top.fabric ?? [61,73,79],outfit.top.front,details);
   const color=new THREE.Color().setRGB(...(outfit.top.fabric ?? [61,73,79]).slice(0,3).map(value=>value/255),THREE.SRGBColorSpace);
   const materials=[
     new THREE.MeshStandardMaterial({map:fabric,roughness:.88,side:THREE.DoubleSide}),
@@ -136,15 +162,25 @@ function makeShirt(outfit,mesh) {
   const torsoRing=([y,width,depth])=>t=>{
     const angle=(t-.25)*Math.PI*2, front=Math.cos(angle);
     const upper=Math.sin(angle);
-    const x=(width+room*(1-.8*THREE.MathUtils.smoothstep(y,1.44,1.49)))*upper;
+    const overlap=details.length>0 && !coat ? 1-THREE.MathUtils.smoothstep(y,.87,1.033) : 0;
+    const x=(width+room*(1-.8*THREE.MathUtils.smoothstep(y,1.44,1.49))+.045*overlap)*upper;
     const collar=THREE.MathUtils.smoothstep(y,1.459,1.495);
-    const z=-.006+(depth+room*.65*(1-collar))*front;
-    const neckDrop=style==="shirt"?.030:.044;
-    const Y=y-collar*neckDrop*Math.max(0,front);
+    const z=-.006+(depth+room*.65*(1-collar)+.083*overlap)*front;
+    const neckDrop=details.neckline==="high" ? .015 : details.neckline==="v" ? .104 : style==="shirt" ? .030 : .044;
+    const drop=details.neckline==="v" ? Math.pow(Math.max(0,front),6) : Math.max(0,front);
+    const Y=y-collar*neckDrop*drop;
     const [bones,factors]=torsoWeights(y,x);
     const v=THREE.MathUtils.clamp((y-hem)/(1.50-hem),.02,.98);
     return point(x,Y,z,bones,factors,t,v);
   };
+  if (hem>.886) {
+    const waist=[ [.858,.154,.099],[hem+.02,.150,.104] ];
+    surface(waist.map(([y,width,depth])=>t=>{
+      const a=t*Math.PI*2,x=width*Math.sin(a);
+      const [bones,factors]=torsoWeights(y,x);
+      return point(x,y,-.006+depth*Math.cos(a),bones,factors,t,0);
+    }),32,2,true);
+  }
   surface(chest.slice(0,2).map(torsoRing),40,style==="hoodie"?1:0,true);
   surface(chest.slice(1,-1).map(torsoRing),40,0,true);
   const neckAt=(y,width,depth)=>t=>{
@@ -176,14 +212,17 @@ function makeShirt(outfit,mesh) {
           .52+f*.47,t*.94+.03);
       };
     }
-    const sizes=sleeve<1 ? [[-.13,.005],[0,.059],[.13,.072],[.27,.066],[sleeve-.025,.060],[sleeve,.059]]
-      : [[-.13,.005],[0,.063],[.15,.075],[.32,.069],[.48,.060],[.58,.059],[.75,.047],[.92,.040],[1,.037]];
+    const longSleeve=[[0,.063],[.15,.075],[.32,.069],[.48,.060],[.58,.059],[.75,.047],[.92,.040],[1,.037]];
+    const cuffIndex=longSleeve.findIndex(([t])=>t>=sleeve);
+    const [t0,r0]=longSleeve[cuffIndex-1], [t1,r1]=longSleeve[cuffIndex];
+    const cuffRadius=THREE.MathUtils.lerp(r0,r1,(sleeve-t0)/(t1-t0));
+    const sizes=[[-.13,.005],...longSleeve.slice(0,cuffIndex),[sleeve,cuffRadius]];
     const sleeveRings=sizes.map(([t,r])=>sleeveRing(t,r+room*.40));
     surface(sleeveRings,18,0,true);
     const cuff=sizes.at(-1)[1]+room*.40;
     surface([sleeveRing(sleeve-.021,cuff+.003),sleeveRing(sleeve,cuff+.003)],18,1,true);
     if (sleeve<1) {
-      const bare=[[.36,.054],[.48,.047],[.58,.050],[.74,.044],[.88,.034],[1,.030]];
+      const bare=[[sleeve-.015,cuffRadius*.78],...[[.48,.047],[.58,.050],[.74,.044],[.88,.034],[1,.030]].filter(([t])=>t>sleeve)];
       surface(bare.map(([t,r])=>sleeveRing(t,r)),18,2,true);
     }
   }
@@ -213,17 +252,33 @@ function makeShirt(outfit,mesh) {
     for(const x of [-.040,.040]) strip([[x,1.473,.084],[x+.006,1.473,.084],[x-.008,1.424,.145],[x-.002,1.424,.145],
       [x+.003,1.338,.172],[x+.009,1.338,.172]],1,["Spine2","Neck"],[.82,.18]);
   }
-  if(style==="shirt" || style==="coat") {
+  if(collar) {
     for(const s of [-1,1]) detail([[s*.019,1.406,.146],[s*.101,1.475,.076],[s*.062,1.496,.072],
       [s*.081,1.380,.157]],1,["Spine2","Neck"],[.84,.16],[0,1,2,0,3,1]);
-    const bottom=style==="coat"?.775:1.055;
-    for (let i=0;i<(style==="coat"?6:4);i++) {
-      const y=bottom+.107*i;
+  }
+  const fastenerDepth=y=>coat && y<.91 ? .167+room*.65 : y>1.22 ? .153+room*.65 : .134+room*.65;
+  const bottom=hem+.105;
+  if(closure==="buttons") {
+    for (let y=bottom;y<1.43;y+=.102) {
       const [bones,factors]=torsoWeights(y,0);
-      const z=coat && y<.91 ? .167+room*.65 : y>1.22 ? .153+room*.65 : .134+room*.65;
+      const z=fastenerDepth(y);
       const r=style==="coat"?.011:.007;
       detail([[0,y+r,z],[r,y,z], [0,y-r,z],[-r,y,z]],3,bones,factors,[0,1,2,0,2,3]);
     }
+  }
+  if(closure==="zip") {
+    const zipper=[];
+    for (let y=bottom;y<1.46;y+=.052) {
+      const z=fastenerDepth(y);
+      zipper.push([-.004,y,z],[.004,y,z]);
+    }
+    const first=positions.length/3,start=triangles.length;
+    for (const [x,y,z] of zipper) {
+      const [bones,factors]=torsoWeights(y,x);
+      point(x,y,z,bones,factors,.65,.57);
+    }
+    for (let i=2;i<zipper.length;i+=2) triangles.push(first+i-2,first+i-1,first+i,first+i-1,first+i+1,first+i);
+    geometry.addGroup(start,triangles.length-start,3);
   }
   geometry.setIndex(triangles);
   geometry.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
@@ -254,7 +309,9 @@ export function createGarmentFitting(mesh) {
     if(mesh.geometry!==original) mesh.geometry.dispose();
     const customTop=Boolean(tops[outfit.top?.style]);
     const style=outfit.trouserStyle ?? "straight";
-    mesh.geometry=customTop || style!=="straight" ? pantsGeometry(original,style,!customTop) : original;
+    const details=outfit.outfitCode?.pants;
+    mesh.geometry=customTop || style!=="straight" || details?.width || details?.length
+      ? pantsGeometry(original,style,!customTop,details) : original;
     if(customTop) upper=makeShirt(outfit,mesh);
   };
 }
