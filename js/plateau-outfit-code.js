@@ -1,31 +1,33 @@
 export const codeLimit=2400;
 const styles=["suit","tee","shirt","hoodie","coat"];
 const cuts=["straight","slim","wide"];
-const patterns=["solid","stripes","checks"];
+const patterns=["solid","stripes","horizontal","checks"];
 const necklines=["round","v","collar","high"];
 const closures=["none","buttons","zip"];
 
-export const outfitPrompt=`添付写真の人物が着ている服を、関内試作版の主人公に再現する衣装データを作ってください。写真の人物の顔・体格・背景は対象外です。前面・背面など複数枚ある場合はすべて参考にしてください。写真に近い形を選び、見えない文字やロゴは作らないでください。
+export const outfitPrompt=`添付写真の服を、関内試作版の主人公用の衣装データにしてください。
 
-返答は以下と同じ構造のJSONオブジェクト1個だけにしてください。JavaScript、外部URL、画像データ、説明文、未定義のキーは出力しないでください。
+出力形式は機械読み取り用のJSONです。返信の最初の文字は {、最後は } にしてください。JSONオブジェクトを1個だけ出力し、コードブロック、説明、コメント、末尾カンマは付けないでください。キーと文字列は必ず半角の二重引用符 "（U+0022）で囲んでください。曲がった引用符 “ ”、全角の引用符 ＂、一重引用符は使いません。送信前に JSON.parse で読める構文か確認してください。
 
 {"version":1,"top":{"style":"shirt","color":"#687B84","sleeves":100,"length":0,"fit":0,"neckline":"collar","closure":"buttons","pattern":"solid"},"pants":{"cut":"straight","color":"#292B31","width":0,"length":0}}
 
-version は必ず 1。top と pants は必須。各項目の意味と範囲は次のとおりです。
+写真から、肩から袖口までの長さ、襟元の開き、上着の裾が腰からどこまで来るか、脚のシルエット、柄の向きと細かさを見てから値を決めてください。顔・体格・背景は無視します。見えない箇所は標準値にして、文字やロゴを補わないでください。黒い衣装の色も、影より明るい布地から判断してください。
+
+version は 1。top と pants は必須。使用できるキーと値は以下だけです。
 ・top.style: suit（スーツ）、tee（Tシャツ）、shirt（シャツ）、hoodie（パーカー）、coat（コート）
 ・top.color、pants.color、accent、print.color: #RRGGBB 形式の色。照明や影を除いた布の色を見積もる。
-・top.sleeves: 35〜100の整数。35は半袖、70は七分袖、100は長袖。
-・top.length: -10〜14の整数。標準の丈から何cm伸ばすか。マイナスは短くする。
-・top.fit: -1〜1。-1は細身、0は標準、1はゆったり。
-・top.neckline: round（丸首）、v（Vネック）、collar（襟付き）、high（詰まった首元）。
+・top.sleeves: 35〜100の整数。35は短い半袖、50は肘付近、70は七分袖、100は手首まで。
+・top.length: -10〜14の整数。0はその服の標準丈。ウエストが見える短丈では負、腰を覆う長めの服では正。
+・top.fit: -1〜1。-1は体に沿う、0は標準、1はゆったり。写真で判断できない場合は0。
+・top.neckline: round（丸首）、v（Vネック）、collar（襟付き）、high（詰まった首元）。top.neckDepth: 0〜1。0は浅く、1は深い。省略で標準。
 ・top.closure: none（前開きなし）、buttons（ボタン）、zip（ファスナー）。
-・top.pattern: solid（無地）、stripes（縦縞）、checks（格子）。無地以外では副色 top.accent を指定。
+・top.pattern: solid（無地）、stripes（縦縞）、horizontal（横縞）、checks（格子）。無地以外では副色 top.accent を指定。top.patternScale: 0.5〜2。0.5は細かい柄、1は標準、2は大きい柄。
 ・top.print: 写真に明瞭な文字がある場合だけ追加。例 {"text":"TOKYO","color":"#FFFFFF","placement":"center"}。textは16文字以内、placementは center、left、right（着る人の左右）。
 ・pants.cut: straight（ストレート）、slim（細身）、wide（ワイド）。
-・pants.width: -1〜1で選んだ形の太さを微調整。pants.length: -14〜4の整数で裾の長さをcm単位で微調整。
+・pants.width: -1〜1で cut の太さを微調整。slim を選んだら通常は0。pants.length: -14〜4の整数。0は靴の甲付近、-6は足首が少し出る丈、-14は大きく短い丈。
 ・suit を選ぶと上着は既存のスーツの形と色だけを使用します。細かい形や柄を指定するなら他の上着を選んでください。
 
-標準値を使う項目は省略できます。top.style と pants.cut は省略しないでください。写真と一致しない要素を無理に足さず、対応する項目の範囲で近づけてください。`;
+top.style と pants.cut 以外の衣装項目は省略できます。対応外の要素はキーを追加せず省略してください。出力は半角の二重引用符を使ったJSONオブジェクト1個だけです。`;
 
 const isObject=value=>value!==null && typeof value==="object" && !Array.isArray(value);
 const hasKeys=(value,keys)=>isObject(value) && Object.keys(value).every(key=>keys.includes(key));
@@ -40,9 +42,13 @@ export function readOutfitCode(raw) {
   const source=raw.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i,"$1");
   let data;
   try { data=JSON.parse(source); }
-  catch { throw new Error("AIの返答にあるJSONだけを貼り付けてください。"); }
+  catch {
+    // Mobile keyboards can replace JSON's straight quotes when copying from a chat.
+    try { data=JSON.parse(source.replace(/[“”＂]/g,'"')); }
+    catch { throw new Error("AIの返答にあるJSONだけを貼り付けてください。"); }
+  }
   if (!hasKeys(data,["version","top","pants"]) || data.version!==1 ||
-      !hasKeys(data.top,["style","color","sleeves","length","fit","neckline","closure","pattern","accent","print"]) ||
+      !hasKeys(data.top,["style","color","sleeves","length","fit","neckline","neckDepth","closure","pattern","patternScale","accent","print"]) ||
       !hasKeys(data.pants,["cut","color","width","length"])) throw new Error("対応していない衣装コードです。");
   const {top,pants}=data;
   const print=top.print;
@@ -52,8 +58,9 @@ export function readOutfitCode(raw) {
   if (!styles.includes(top.style) || !cuts.includes(pants.cut) || !optional(top.color,hex) ||
       !optional(top.accent,hex) || !optional(top.sleeves,range(35,100,true)) ||
       !optional(top.length,range(-10,14,true)) || !optional(top.fit,range(-1,1)) ||
-      !optional(top.neckline,inList(necklines)) || !optional(top.closure,inList(closures)) ||
-      !optional(top.pattern,inList(patterns)) || ((top.pattern==="checks" || top.pattern==="stripes") && !hex(top.accent)) ||
+      !optional(top.neckline,inList(necklines)) || !optional(top.neckDepth,range(0,1)) ||
+      !optional(top.closure,inList(closures)) || !optional(top.pattern,inList(patterns)) ||
+      !optional(top.patternScale,range(.5,2)) || (top.pattern && top.pattern!=="solid" && !hex(top.accent)) ||
       !optional(pants.color,hex) || !optional(pants.width,range(-1,1)) ||
       !optional(pants.length,range(-14,4,true))) throw new Error("服の種類・色・寸法に対応範囲外の指定があります。");
   const outfit={trouserStyle:pants.cut,outfitCode:data};

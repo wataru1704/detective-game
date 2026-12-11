@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { createGarmentFitting, frontSize, topStyles, trouserStyles } from "./plateau-garments.js?v=2";
-import { outfitPrompt, readOutfitCode } from "./plateau-outfit-code.js?v=1";
+import { createGarmentFitting, frontSize, topStyles, trouserStyles } from "./plateau-garments.js?v=3";
+import { outfitPrompt, readOutfitCode } from "./plateau-outfit-code.js?v=2";
 
 const storageKey="kannai-outfit-v1";
 const swatchSize=16;
@@ -210,6 +210,7 @@ export function setupWardrobe(model,dialog,onOpen) {
       codeInput.focus();
       return;
     }
+    codeInput.value=JSON.stringify(next.outfitCode);
     codeStatus.textContent="";
     if (!wear(next)) codeStatus.textContent="着替えました。ブラウザーへの保存ができませんでした。";
   });
