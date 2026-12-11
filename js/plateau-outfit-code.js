@@ -1,26 +1,34 @@
 export const codeLimit=2400;
-const styles=["suit","tee","shirt","hoodie","coat"];
+const styles=["suit","tee","shirt","hoodie","jacket","coat"];
 const cuts=["straight","slim","wide"];
 const patterns=["solid","stripes","horizontal","checks"];
 const necklines=["round","v","collar","high"];
 const closures=["none","buttons","zip"];
+const openings=["closed","half","open"];
+const sleeveFits=["regular","slim","loose"];
+const cuffs=["plain","rolled","ribbed"];
+const pockets=["chestLeft","chestRight","waistLeft","waistRight","pouch"];
 
 export const outfitPrompt=`添付写真の服を、関内試作版の主人公用の衣装データにしてください。
 
 出力形式は機械読み取り用のJSONです。返信の最初の文字は {、最後は } にしてください。JSONオブジェクトを1個だけ出力し、コードブロック、説明、コメント、末尾カンマは付けないでください。キーと文字列は必ず半角の二重引用符 "（U+0022）で囲んでください。曲がった引用符 “ ”、全角の引用符 ＂、一重引用符は使いません。送信前に JSON.parse で読める構文か確認してください。
 
-{"version":1,"top":{"style":"shirt","color":"#687B84","sleeves":100,"length":0,"fit":0,"neckline":"collar","closure":"buttons","pattern":"solid"},"pants":{"cut":"straight","color":"#292B31","width":0,"length":0}}
+{"version":1,"top":{"style":"jacket","color":"#375674","sleeves":85,"sleeveFit":"loose","cuff":"rolled","neckline":"collar","closure":"buttons","opening":"open","pockets":["chestLeft","chestRight"],"inner":{"color":"#EBE6DE","neckline":"round"}},"pants":{"cut":"straight","color":"#292B31"}}
 
-写真から、肩から袖口までの長さ、襟元の開き、上着の裾が腰からどこまで来るか、脚のシルエット、柄の向きと細かさを見てから値を決めてください。顔・体格・背景は無視します。見えない箇所は標準値にして、文字やロゴを補わないでください。黒い衣装の色も、影より明るい布地から判断してください。
+写真から、袖の長さと太さ、袖口、襟、前の開き具合、中に見える服、ポケットの位置、上着とパンツの丈、柄の向きを読み取ってください。キーと値の綴りは下記に合わせます。顔・体格・背景は無視します。見えない箇所は省略し、文字やロゴを補わないでください。布の色は影より明るい部分から判断してください。
 
 version は 1。top と pants は必須。使用できるキーと値は以下だけです。
-・top.style: suit（スーツ）、tee（Tシャツ）、shirt（シャツ）、hoodie（パーカー）、coat（コート）
+・top.style: suit（スーツ）、tee（Tシャツ）、shirt（シャツ）、hoodie（パーカー）、jacket（腰丈のジャケット）、coat（長いコート）
 ・top.color、pants.color、accent、print.color: #RRGGBB 形式の色。照明や影を除いた布の色を見積もる。
 ・top.sleeves: 35〜100の整数。35は短い半袖、50は肘付近、70は七分袖、100は手首まで。
+・top.sleeveFit: regular（標準）、slim（細い袖）、loose（ゆったりした袖）。top.cuff: plain（普通の袖口）、rolled（折り返し）、ribbed（リブ袖口）。
 ・top.length: -10〜14の整数。0はその服の標準丈。ウエストが見える短丈では負、腰を覆う長めの服では正。
 ・top.fit: -1〜1。-1は体に沿う、0は標準、1はゆったり。写真で判断できない場合は0。
 ・top.neckline: round（丸首）、v（Vネック）、collar（襟付き）、high（詰まった首元）。top.neckDepth: 0〜1。0は浅く、1は深い。省略で標準。
-・top.closure: none（前開きなし）、buttons（ボタン）、zip（ファスナー）。
+・top.closure: none（留め具なし）、buttons（ボタン）、zip（ファスナー）。
+・top.opening: closed（閉じている）、half（上だけ開いている）、open（裾まで開いている）。half と open は shirt、hoodie、jacket、coat で使えます。
+・top.inner: 前が開いて中の服が見える時だけ指定。{"color":"#EBE6DE","neckline":"round"} の形で、color は必須、neckline は round（丸首）、v（Vネック）、high（詰まった首元）。
+・top.pockets: ポケット位置の配列。重複なしで chestLeft、chestRight、waistLeft、waistRight（着る人の左右）、pouch（閉じた服の中央のカンガルーポケット）の中から選ぶ。ポケットがないと分かる場合は []。前が開いている服に pouch は使えません。
 ・top.pattern: solid（無地）、stripes（縦縞）、horizontal（横縞）、checks（格子）。無地以外では副色 top.accent を指定。top.patternScale: 0.5〜2。0.5は細かい柄、1は標準、2は大きい柄。
 ・top.print: 写真に明瞭な文字がある場合だけ追加。例 {"text":"TOKYO","color":"#FFFFFF","placement":"center"}。textは16文字以内、placementは center、left、right（着る人の左右）。
 ・pants.cut: straight（ストレート）、slim（細身）、wide（ワイド）。
@@ -48,9 +56,19 @@ export function readOutfitCode(raw) {
     catch { throw new Error("AIの返答にあるJSONだけを貼り付けてください。"); }
   }
   if (!hasKeys(data,["version","top","pants"]) || data.version!==1 ||
-      !hasKeys(data.top,["style","color","sleeves","length","fit","neckline","neckDepth","closure","pattern","patternScale","accent","print"]) ||
+      !hasKeys(data.top,["style","color","sleeves","sleeveFit","cuff","length","fit","neckline","neckDepth","closure","opening","inner","pockets","pattern","patternScale","accent","print"]) ||
       !hasKeys(data.pants,["cut","color","width","length"])) throw new Error("対応していない衣装コードです。");
   const {top,pants}=data;
+  const isOpen=top.opening==="half" || top.opening==="open";
+  if (!optional(top.opening,inList(openings)) || !optional(top.sleeveFit,inList(sleeveFits)) ||
+      !optional(top.cuff,inList(cuffs)) || (isOpen && !["shirt","hoodie","jacket","coat"].includes(top.style))) {
+    throw new Error("袖や前開きの指定を確認してください。");
+  }
+  if (top.inner!==undefined && (!isOpen || !hasKeys(top.inner,["color","neckline"]) || !hex(top.inner.color) ||
+      !optional(top.inner.neckline,inList(["round","v","high"])))) throw new Error("インナーの指定を確認してください。");
+  if (top.pockets!==undefined && (!Array.isArray(top.pockets) || top.pockets.length>pockets.length ||
+      !top.pockets.every(inList(pockets)) || new Set(top.pockets).size!==top.pockets.length ||
+      (isOpen && top.pockets.includes("pouch")))) throw new Error("ポケットの位置を確認してください。");
   const print=top.print;
   if (print!==undefined && (!hasKeys(print,["text","color","placement"]) ||
       typeof print.text!=="string" || !/^[\p{L}\p{N} .&+!?'-]{1,16}$/u.test(print.text) || !print.text.trim() ||

@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { createGarmentFitting, frontSize, topStyles, trouserStyles } from "./plateau-garments.js?v=3";
-import { outfitPrompt, readOutfitCode } from "./plateau-outfit-code.js?v=2";
+import { createGarmentFitting, frontSize, topStyles, trouserStyles } from "./plateau-garments.js?v=4";
+import { outfitPrompt, readOutfitCode } from "./plateau-outfit-code.js?v=3";
 
 const storageKey="kannai-outfit-v1";
 const swatchSize=16;

@@ -8,7 +8,7 @@ import { createRealisticStreetAssets } from "./realistic-street-assets.js?v=2026
 import { lengthenRunningStride } from "./plateau-running.js?v=1";
 import { createActionPose, createCharacterPose, meleeMoves } from "./plateau-actions.js?v=7";
 import { createGamepadInput } from "./plateau-gamepad.js?v=2";
-import { setupWardrobe } from "./plateau-wardrobe.js?v=4";
+import { setupWardrobe } from "./plateau-wardrobe.js?v=5";
 import { addKannaiCrossings, addKannaiFacades, addKannaiRoadDetail, addKannaiRoofDetails, addKannaiSideStreet, addKannaiStorefronts, finishSurveyMaterials } from "./plateau-streetscape.js?v=5";
 
 const view = document.querySelector("#street-view");
