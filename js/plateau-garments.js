@@ -6,44 +6,112 @@ const tops={
   hoodie:{hem:.85,room:.024,sleeve:1,trim:.042},
   jacket:{hem:.802,room:.032,sleeve:1,trim:.024},
   coat:{hem:.655,room:.043,sleeve:1,trim:.027},
+  sweater:{hem:.865,room:.021,sleeve:1,trim:.052},
+  vest:{hem:.864,room:.015,sleeve:0,trim:.022},
 };
 export const topStyles=["suit",...Object.keys(tops)];
-export const trouserStyles=["straight","slim","wide"];
+export const trouserStyles=["straight","slim","wide","tapered","flare","cargo"];
 export const frontSize=48;
 const textureSize=256;
 const sides=["Right","Left"];
 const skinColor=0xbf8870;
 const rgb=(colors,offset=0)=>`rgb(${colors[offset]},${colors[offset+1]},${colors[offset+2]})`;
 const mirror=n=>Math.min(n%32,31-n%32);
+export const fabricProperties={
+  cotton:{roughness:.91},
+  denim:{roughness:.94},
+  knit:{roughness:.97},
+  leather:{roughness:.40},
+  nylon:{roughness:.54},
+  linen:{roughness:.94},
+};
 
-function clothTexture(sample,front,details={}) {
+export function makeFabricCanvas(sample,details={},size=textureSize) {
   const canvas=document.createElement("canvas");
-  canvas.width=canvas.height=textureSize;
+  canvas.width=canvas.height=size;
   const ctx=canvas.getContext("2d");
   ctx.fillStyle=rgb(sample);
-  ctx.fillRect(0,0,textureSize,textureSize);
+  ctx.fillRect(0,0,size,size);
   if (sample.length>3) {
-    for (let y=0;y<textureSize;y+=4) for (let x=0;x<textureSize;x+=4) {
-      ctx.fillStyle=rgb(sample,(mirror(y/4)*16+mirror(x/4))*3);
-      ctx.fillRect(x,y,4,4);
+    const step=size/64;
+    for (let y=0;y<64;y++) for (let x=0;x<64;x++) {
+      ctx.fillStyle=rgb(sample,(mirror(y)*16+mirror(x))*3);
+      ctx.fillRect(x*step,y*step,step,step);
     }
   }
+  const spacing=size/16*(details.patternScale??1);
   if (details.pattern && details.pattern!=="solid") {
-    ctx.fillStyle=details.accent;
-    const spacing=16*(details.patternScale??1);
-    if (details.pattern!=="horizontal") {
-      for (let i=0;i<textureSize;i+=spacing) ctx.fillRect(i,0,spacing*.19,textureSize);
+    const accent=details.accent;
+    ctx.fillStyle=accent;
+    if (details.pattern==="dots" || details.pattern==="camo") {
+      const camouflage=details.pattern==="camo";
+      for (let row=-1;row<=Math.ceil(size/spacing);row++) for (let column=-1;column<=Math.ceil(size/spacing);column++) {
+        const seed=Math.sin(row*127.1+column*311.7)*43758.5453;
+        const random=seed-Math.floor(seed);
+        const x=spacing*(column+(row%2)*.5+.5);
+        const y=spacing*(row+.5);
+        ctx.fillStyle=camouflage && random<.47 ? details.accent2 ?? accent : accent;
+        ctx.globalAlpha=camouflage && random<.47 && !details.accent2 ? .64 : 1;
+        ctx.beginPath();
+        if (camouflage) {
+          ctx.ellipse(x,y,spacing*(.42+random*.42),spacing*(.18+random*.13),random*3,0,Math.PI*2);
+          ctx.ellipse(x+spacing*.31,y+spacing*.13,spacing*.30,spacing*.18,random*2,0,Math.PI*2);
+        } else ctx.arc(x,y,spacing*.17,0,Math.PI*2);
+        ctx.fill();
+      }
+    } else {
+      for (let i=0;i<size;i+=spacing) {
+        if (details.pattern!=="horizontal") ctx.fillRect(i,0,spacing*.19,size);
+        if (details.pattern!=="stripes") ctx.fillRect(0,i,size,spacing*.24);
+      }
+      if (details.pattern==="plaid") {
+        ctx.fillStyle=details.accent2 ?? "#eee3d5";
+        ctx.globalAlpha=.74;
+        for (let i=0;i<size;i+=spacing) {
+          ctx.fillRect(i+spacing*.32,0,spacing*.062,size);
+          ctx.fillRect(0,i+spacing*.34,size,spacing*.061);
+        }
+      }
     }
-    if (details.pattern!=="stripes") {
-      ctx.globalAlpha=details.pattern==="checks" ? .72 : 1;
-      for (let i=0;i<textureSize;i+=spacing) ctx.fillRect(0,i,textureSize,spacing*.24);
-      ctx.globalAlpha=1;
+    ctx.globalAlpha=1;
+  }
+  const step=size/128;
+  if (details.fabric==="denim") {
+    ctx.strokeStyle="#d3dff32b";
+    ctx.lineWidth=step*.55;
+    ctx.beginPath();
+    for (let x=-size;x<size;x+=step*2) {
+      ctx.moveTo(x,size);
+      ctx.lineTo(x+size,0);
+    }
+    ctx.stroke();
+  } else if (details.fabric==="knit" || details.fabric==="linen") {
+    for (let i=0;i<size;i+=step*2) {
+      ctx.fillStyle=details.fabric==="knit" ? "#00000032" : "#ffffff1c";
+      ctx.fillRect(i,0,step*.65,size);
+      ctx.fillStyle="#ffffff1b";
+      ctx.fillRect(0,i,size,step*.5);
+    }
+  } else {
+    for (let y=0;y<size;y+=step) {
+      ctx.fillStyle=Math.round(y/step)%2===0 ? "#ffffff09" : "#0000000a";
+      ctx.fillRect(0,y,size,step*.5);
     }
   }
-  for (let y=0;y<textureSize;y+=2) {
-    ctx.fillStyle=y%4===0 ? "#ffffff09" : "#0000000a";
-    ctx.fillRect(0,y,textureSize,1);
+  if (details.wash>0) {
+    const fade=ctx.createRadialGradient(size*.36,size*.44,0,size*.36,size*.44,size*.57);
+    fade.addColorStop(0,`rgba(235,233,218,${details.wash*.43})`);
+    fade.addColorStop(.62,`rgba(235,233,218,${details.wash*.12})`);
+    fade.addColorStop(1,"rgba(235,233,218,0)");
+    ctx.fillStyle=fade;
+    ctx.fillRect(0,0,size,size);
   }
+  return canvas;
+}
+
+function clothTexture(sample,front,details) {
+  const canvas=makeFabricCanvas(sample,details);
+  const ctx=canvas.getContext("2d");
   if (front) {
     const panel=document.createElement("canvas");
     panel.width=panel.height=frontSize;
@@ -73,6 +141,18 @@ function clothTexture(sample,front,details={}) {
   return texture;
 }
 
+function trouserVolume(style,y,details) {
+  const lower=THREE.MathUtils.smoothstep(.89-y,0,.68);
+  const shape={
+    straight:0,slim:-.22,wide:.37,tapered:THREE.MathUtils.lerp(-.33,.14,THREE.MathUtils.smoothstep(y,.24,.66)),
+    flare:.65*(1-THREE.MathUtils.smoothstep(y,.08,.49))-.11,
+    cargo:.19+.17*THREE.MathUtils.smoothstep(y,.19,.63),
+  }[style];
+  const atHem=1-THREE.MathUtils.smoothstep(y,.075,.184);
+  const cuff=details.hem==="ribbed" ? -.24 : details.hem==="rolled" ? .10 : 0;
+  return 1+lower*(shape+(details.width??0)*.16)+cuff*atHem;
+}
+
 function pantsGeometry(original,style,keepTop,details={}) {
   const result=original.clone();
   const index=original.index;
@@ -88,7 +168,7 @@ function pantsGeometry(original,style,keepTop,details={}) {
     }
     result.setIndex(triangles);
   }
-  if (style==="straight" && !details.width && !details.length) return result;
+  if (style==="straight" && !details.width && !details.length && (!details.hem || details.hem==="plain")) return result;
   const position=result.getAttribute("position");
   for (let i=0;i<position.count;i++) {
     const side=Math.min(uv.getX(i),1-uv.getX(i));
@@ -96,7 +176,7 @@ function pantsGeometry(original,style,keepTop,details={}) {
     if (side>.275 || uv.getY(i)>.438 || y<.04 || y>.89) continue;
     const x=position.getX(i);
     const center=Math.sign(x)*THREE.MathUtils.lerp(.116,.088,y/.90);
-    const taper=1+THREE.MathUtils.smoothstep(.89-y,0,.68)*((style==="wide"?.37:style==="slim"?-.22:0)+(details.width??0)*.16);
+    const taper=trouserVolume(style,y,details);
     const height=Math.max(.035,y-(details.length??0)*.01*(1-THREE.MathUtils.smoothstep(y,.07,.60)));
     position.setXYZ(i,center+(x-center)*taper,height,.016+(position.getZ(i)-.016)*taper);
   }
@@ -110,7 +190,7 @@ function makeShirt(outfit,mesh) {
   const details=outfit.outfitCode?.top ?? {};
   const hem=defaults.hem-(details.length??0)*.01;
   const room=defaults.room+(details.fit??0)*.034;
-  const sleeve=details.sleeves===undefined ? defaults.sleeve : details.sleeves/100;
+  const sleeve=style==="vest" ? 0 : details.sleeves===undefined ? defaults.sleeve : details.sleeves/100;
   const trim=defaults.trim;
   const tailored=style==="shirt" || style==="jacket" || style==="coat";
   const collar=details.neckline ? details.neckline==="collar" : tailored;
@@ -126,19 +206,25 @@ function makeShirt(outfit,mesh) {
     bind.set(name,{i,p:new THREE.Vector3().setFromMatrixPosition(skeleton.boneInverses[i].clone().invert()).applyMatrix4(inverse)});
   }
   const positions=[],uvs=[],indices=[],weights=[],triangles=[];
-  const fabric=clothTexture(outfit.top.fabric ?? [61,73,79],outfit.top.front,details);
+  const fabric=clothTexture(outfit.top.fabric ?? [61,73,79],outfit.top.front,{
+    ...details,fabric:details.fabric ?? (style==="sweater" ? "knit" : undefined),
+  });
   const color=new THREE.Color().setRGB(...(outfit.top.fabric ?? [61,73,79]).slice(0,3).map(value=>value/255),THREE.SRGBColorSpace);
+  const roughness=fabricProperties[details.fabric]?.roughness ?? (style==="sweater" ? .97 : .88);
   const materials=[
-    new THREE.MeshStandardMaterial({map:fabric,roughness:.88,side:THREE.DoubleSide}),
+    new THREE.MeshStandardMaterial({map:fabric,roughness,side:THREE.DoubleSide}),
     new THREE.MeshStandardMaterial({color:color.clone().multiplyScalar(.71),roughness:.88,side:THREE.DoubleSide}),
     new THREE.MeshStandardMaterial({color:skinColor,roughness:.86,side:THREE.DoubleSide}),
-    new THREE.MeshStandardMaterial({color:0x302c2b,roughness:.74,metalness:.18,side:THREE.DoubleSide}),
+    new THREE.MeshStandardMaterial({color:details.hardwareColor??0x302c2b,roughness:.63,metalness:.26,side:THREE.DoubleSide}),
   ];
+  const stitchMaterial=details.stitch ? materials.push(new THREE.MeshStandardMaterial({
+    name:"Contrast stitching",color:details.stitch,roughness:.93,side:THREE.DoubleSide,
+  }))-1 : 1;
   const innerMaterial=details.inner ? materials.push(new THREE.MeshStandardMaterial({
     name:"Inner top",color:details.inner.color,roughness:.91,side:THREE.DoubleSide,
   }))-1 : 2;
   let cuffMaterial=1;
-  if (details.cuff==="ribbed") {
+  if ((details.cuff ?? (style==="sweater" ? "ribbed" : "plain"))==="ribbed") {
     const ribs=document.createElement("canvas");
     ribs.width=256;
     ribs.height=16;
@@ -192,7 +278,7 @@ function makeShirt(outfit,mesh) {
     [1.491,.102,.077],[1.495,.075,.064],
   ].filter(([y],i,rows)=>i===0 || y>rows[i-1][0]+.001);
   const neckType=details.neckline ?? (tailored ? "collar" : "round");
-  const neckDrop={high:.017,collar:.051,round:.054,v:.135}[neckType]*(details.neckDepth===undefined ? 1 : .55+details.neckDepth*.92);
+  const neckDrop={high:.017,collar:.051,round:.054,v:.135,square:.105,turtleneck:0}[neckType]*(details.neckDepth===undefined ? 1 : .55+details.neckDepth*.92);
   function torsoPoint(y,width,depth,t) {
     const angle=(t-.25)*Math.PI*2, front=Math.cos(angle);
     const upper=Math.sin(angle);
@@ -200,9 +286,11 @@ function makeShirt(outfit,mesh) {
     const overPants=style==="jacket" ? 1-THREE.MathUtils.smoothstep(y,.88,1.04) : 0;
     const x=(width+room*(1-.8*THREE.MathUtils.smoothstep(y,1.44,1.49))+.045*overlap+.047*overPants)*upper;
     const neck=THREE.MathUtils.smoothstep(y,1.429,1.495);
-    const drop=neckType==="v" ? Math.max(0,1-Math.abs(upper)*1.3)*Math.max(0,front) : Math.max(0,front)**1.25;
+    const drop=neckType==="v" ? Math.max(0,1-Math.abs(upper)*1.3)*Math.max(0,front)
+      : neckType==="square" ? THREE.MathUtils.smoothstep(front,.55,.72) : Math.max(0,front)**1.25;
+    const collarWidth=neckType==="square" ? .050*neck : 0;
     const z=-.006+(depth+room*.65*(1-neck)+.083*overlap+.060*overPants)*front+neck*neckDrop*drop*.47;
-    return [x,y-neck*neckDrop*drop,z];
+    return [x+collarWidth*upper,y-neck*neckDrop*drop,z];
   }
   function openingGap(y) {
     if (opening==="half") return .19*THREE.MathUtils.smoothstep(y,1.155,1.495);
@@ -239,12 +327,18 @@ function makeShirt(outfit,mesh) {
       return point(x,y,-.006+depth*Math.cos(a),bones,factors,t,0);
     }),32,2,true);
   }
-  shellSurface(chest.slice(0,2),style==="hoodie"?1:0);
+  shellSurface(chest.slice(0,2),style==="hoodie"||style==="sweater"?1:0);
+  if (details.stitch) shellSurface([[hem+.008,chest[0][1]+.002,chest[0][2]+.003],
+    [hem+.011,chest[0][1]+.004,chest[0][2]+.005]],stitchMaterial);
   shellSurface(chest.slice(1,-1),0);
   const neckAt=(y,width,depth)=>t=>{
     const angle=(t-.25)*Math.PI*2,c=Math.cos(angle);
     return point(width*Math.sin(angle),y-.019*Math.max(0,c),-.012+depth*c,["Neck","Spine2"],[.60,.40],t,1);
   };
+  if (neckType==="turtleneck") {
+    surface([neckAt(1.493,.082,.077),neckAt(1.515,.080,.073),neckAt(1.548,.077,.073),neckAt(1.552,.076,.072)],40,0,true);
+    surface([neckAt(1.548,.079,.075),neckAt(1.552,.078,.075),neckAt(1.553,.071,.071)],40,1,true);
+  }
   if (isOpen) {
     const neckline=details.inner?.neckline ?? "round";
     const undercut={round:.049,v:.101,high:.015}[neckline];
@@ -265,7 +359,7 @@ function makeShirt(outfit,mesh) {
   } else {
     surface([neckOpening,neckAt(1.514,.064,.060),neckAt(1.557,.069,.069)],40,2,true);
   }
-  shellSurface(chest.slice(-2),style==="tee"||style==="hoodie"?1:0);
+  shellSurface(chest.slice(-2),style==="tee"||style==="hoodie"||style==="sweater"||style==="vest"?1:0);
 
   for (const side of sides) {
     const arm=side+"Arm",elbow=side+"ForeArm",wrist=side+"Hand";
@@ -274,7 +368,7 @@ function makeShirt(outfit,mesh) {
       : b.clone().lerp(c,(t-.5)*2);
     function sleeveRing(t,radius) {
       const pos=center(t);
-      const axis=center(Math.min(1,t+.025)).sub(center(Math.max(0,t-.025))).normalize();
+      const axis=center(Math.min(1,t+.025)).sub(center(t-.025)).normalize();
       const across=new THREE.Vector3(0,0,1).cross(axis).normalize();
       const around=axis.clone().cross(across);
       const spread=THREE.MathUtils.smoothstep(t,.37,.65);
@@ -289,13 +383,19 @@ function makeShirt(outfit,mesh) {
           .52+f*.47,t*.94+.03);
       };
     }
+    if (style==="vest") {
+      const bare=[[-.055,.048],[0,.055],[.18,.057],[.38,.053],[.51,.052],[.69,.045],[.86,.034],[1,.030]];
+      surface(bare.map(([t,r])=>sleeveRing(t,r)),20,2,true);
+      surface([sleeveRing(-.095,.057),sleeveRing(-.055,.057),sleeveRing(-.039,.054)],20,1,true);
+      continue;
+    }
     const longSleeve=[[0,.063],[.15,.075],[.32,.069],[.48,.060],[.58,.059],[.75,.047],[.92,.040],[1,.037]];
     const cuffIndex=longSleeve.findIndex(([t])=>t>=sleeve);
     const [t0,r0]=longSleeve[cuffIndex-1], [t1,r1]=longSleeve[cuffIndex];
     const cuffRadius=THREE.MathUtils.lerp(r0,r1,(sleeve-t0)/(t1-t0));
     const sizes=[[-.13,.005],...longSleeve.slice(0,cuffIndex),[sleeve,cuffRadius]];
     const sleeveEase={slim:-.010,regular:0,loose:.025}[details.sleeveFit ?? "regular"];
-    const cuffStyle=details.cuff ?? "plain";
+    const cuffStyle=details.cuff ?? (style==="sweater" ? "ribbed" : "plain");
     const cuffWidth={plain:.021,rolled:.071,ribbed:.093}[cuffStyle];
     const ease=t=>room*.40+sleeveEase*THREE.MathUtils.smoothstep(t,-.08,.20);
     const cuff=cuffRadius+ease(sleeve);
@@ -311,6 +411,7 @@ function makeShirt(outfit,mesh) {
     if (cuffStyle==="rolled") cuffRows.push([sleeve-.009,cuff+cuffLift]);
     cuffRows.push([sleeve,cuff+cuffLift],[sleeve+.001,Math.max(.029,cuffEnd-.007)]);
     surface(cuffRows.map(([t,r])=>sleeveRing(t,r)),18,cuffMaterial,true);
+    if (details.stitch) surface([sleeveRing(sleeve-.006,cuff+cuffLift+.002),sleeveRing(sleeve-.002,cuff+cuffLift+.002)],18,stitchMaterial,true);
     if (sleeve<1) {
       const bare=[[sleeve-.015,cuffRadius*.75],...[[.48,.047],[.58,.050],[.74,.044],[.88,.034],[1,.030]].filter(([t])=>t>sleeve)];
       surface(bare.map(([t,r])=>sleeveRing(t,r)),18,2,true);
@@ -369,11 +470,11 @@ function makeShirt(outfit,mesh) {
       const end=inside+side*spread;
       return panelRing(y,Math.min(start,end),Math.max(start,end),offset);
     };
-    surface([pocketRing(lower-.005,.004,.082),pocketRing(lower,.010,.083)],8,1,true);
+    surface([pocketRing(lower-.005,.004,.082),pocketRing(lower,.010,.083)],8,stitchMaterial,true);
     surface([pocketRing(lower,.010,.083),pocketRing(lower+.02,.012,.102),pocketRing(upper+.009,.013,.102)],8,0,true);
-    surface([pocketRing(upper,.013,.107),pocketRing(upper+.013,.009,.107)],8,1,true);
-    surface([pocketRing(lower,.012,.007),pocketRing(upper,.015,.007)],2,1,true);
-    surface([pocketRing(lower,.012,.083,.076),pocketRing(lower+.02,.014,.102,.095),pocketRing(upper,.015,.102,.095)],2,1,true);
+    surface([pocketRing(upper,.015,.107),pocketRing(upper+.006,.015,.107)],8,stitchMaterial,true);
+    surface([pocketRing(lower,.014,.006),pocketRing(upper,.016,.006)],2,stitchMaterial,true);
+    surface([pocketRing(lower,.014,.083,.077),pocketRing(lower+.02,.016,.102,.096),pocketRing(upper,.017,.102,.096)],2,stitchMaterial,true);
   }
   if(style==="hoodie") {
     const hood=[
@@ -432,7 +533,91 @@ function makeShirt(outfit,mesh) {
   return clothing;
 }
 
-function makeAnkles(mesh,shortening) {
+function makeTrouserDetails(mesh,style,details,color) {
+  const pockets=details.cargoPockets ?? (style==="cargo" ? ["left","right"] : []);
+  const waistband=details.waistband ?? "plain";
+  if (!pockets.length && waistband==="plain" && !details.waistColor) return null;
+  const skeleton=mesh.skeleton;
+  const hips=skeleton.bones.findIndex(bone=>bone.name.endsWith("Hips"));
+  const colors=new THREE.Color().setRGB(...color.slice(0,3).map(value=>value/255),THREE.SRGBColorSpace);
+  const materials=[
+    new THREE.MeshStandardMaterial({color:colors.clone().multiplyScalar(.87),roughness:.92,side:THREE.DoubleSide}),
+    new THREE.MeshStandardMaterial({color:details.stitch ?? colors.clone().multiplyScalar(.63),roughness:.88,side:THREE.DoubleSide}),
+    new THREE.MeshStandardMaterial({color:details.waistColor ?? colors.clone().multiplyScalar(waistband==="belt"?.28:.76),roughness:.79,side:THREE.DoubleSide}),
+    new THREE.MeshStandardMaterial({color:0xa39579,roughness:.49,metalness:.38,side:THREE.DoubleSide}),
+  ];
+  const geometry=new THREE.BufferGeometry();
+  const position=[],indices=[],weights=[],triangles=[];
+  function panel(low,high,segments,material,point,firstBone,secondBone=0,firstWeight=1) {
+    const start=triangles.length;
+    const offset=position.length/3;
+    for (const y of [low,high]) for (let i=0;i<=segments;i++) {
+      position.push(...point(y,i/segments));
+      indices.push(firstBone,secondBone,0,0);
+      weights.push(firstWeight,1-firstWeight,0,0);
+    }
+    for (let i=0;i<segments;i++) {
+      const a=offset+i,b=a+segments+1;
+      triangles.push(a,a+1,b,a+1,b+1,b);
+    }
+    geometry.addGroup(start,triangles.length-start,material);
+  }
+  for (const side of pockets) {
+    const sign=side==="left" ? 1 : -1;
+    const leg=skeleton.bones.findIndex(bone=>bone.name.endsWith(side==="left"?"LeftUpLeg":"RightUpLeg"));
+    const low=.542,high=.680;
+    const pocket=(from,to,lift)=> (y,t)=>{
+      const angle=THREE.MathUtils.lerp(from,to,t);
+      const center=THREE.MathUtils.lerp(.116,.088,y/.90);
+      const volume=trouserVolume(style,y,details);
+      return [sign*(center+Math.sin(angle)*(.083*volume+lift)),
+        y-(details.length??0)*.01*(1-THREE.MathUtils.smoothstep(y,.07,.60)),
+        .016+Math.cos(angle)*(.095*volume+lift)];
+    };
+    panel(low,high,10,0,pocket(.40,1.52,.010),leg);
+    panel(high-.027,high+.004,10,0,pocket(.36,1.57,.017),leg);
+    panel(high-.027,high-.023,10,1,pocket(.38,1.56,.018),leg);
+    panel(low,low+.004,10,1,pocket(.41,1.52,.012),leg);
+  }
+  if (waistband!=="plain" || details.waistColor) {
+    const waist=(y,t)=>{
+      const angle=t*Math.PI*2;
+      return [Math.sin(angle)*.193,y,.022+Math.cos(angle)*.157];
+    };
+    panel(.865,.921,40,2,waist,hips);
+    if (waistband==="elastic" || waistband==="drawstring") {
+      for (const y of [.879,.892,.906]) panel(y,y+.002,40,1,(height,t)=>{
+        const [x,,z]=waist(height,t);
+        return [x*1.01,height,z*1.01];
+      },hips);
+    }
+    if (waistband==="drawstring") {
+      for (const sign of [-1,1]) panel(.819,.895,1,2,(y,t)=>{
+        const x=sign*THREE.MathUtils.lerp(.026,.009,(y-.819)/.076);
+        return [x+t*.007,y,.181];
+      },hips);
+    }
+    if (waistband==="belt") {
+      panel(.865,.921,1,3,(y,t)=>[-.028+t*.056,y,.182],hips);
+      panel(.874,.912,1,2,(y,t)=>[-.019+t*.038,y,.183],hips);
+      panel(.890,.895,1,3,(y,t)=>[-.018+t*.038,y,.186],hips);
+    }
+  }
+  geometry.setIndex(triangles);
+  geometry.setAttribute("position",new THREE.Float32BufferAttribute(position,3));
+  geometry.setAttribute("skinIndex",new THREE.Uint16BufferAttribute(indices,4));
+  geometry.setAttribute("skinWeight",new THREE.Float32BufferAttribute(weights,4));
+  geometry.computeVertexNormals();
+  const trim=new THREE.SkinnedMesh(geometry,materials);
+  trim.name="PhotoOutfit_TrouserDetails";
+  trim.bind(skeleton,mesh.bindMatrix);
+  trim.castShadow=true;
+  trim.frustumCulled=false;
+  mesh.parent.add(trim);
+  return trim;
+}
+
+function makeAnkles(mesh,shortening,narrowCuff) {
   const skeleton=mesh.skeleton;
   const inverse=mesh.bindMatrix.clone().invert();
   const material=new THREE.MeshStandardMaterial({color:skinColor,roughness:.86});
@@ -441,7 +626,7 @@ function makeAnkles(mesh,shortening) {
     const lowerLeg=skeleton.bones.findIndex(bone=>bone.name.endsWith(side+"Leg"));
     const ankle=new THREE.Vector3().setFromMatrixPosition(skeleton.boneInverses[foot].clone().invert()).applyMatrix4(inverse);
     const bottom=.073,top=.14+shortening;
-    const geometry=new THREE.CylinderGeometry(.047,.040,top-bottom,14,4,true);
+    const geometry=new THREE.CylinderGeometry(narrowCuff?.034:.047,.038,top-bottom,14,4,true);
     geometry.translate(ankle.x,(top+bottom)/2,ankle.z+.004);
     const position=geometry.getAttribute("position");
     const indices=[],weights=[];
@@ -464,6 +649,7 @@ function makeAnkles(mesh,shortening) {
 export function createGarmentFitting(mesh) {
   const original=mesh.geometry;
   let upper=null;
+  let trim=null;
   let ankles=[];
   return outfit=>{
     if (upper) {
@@ -475,6 +661,12 @@ export function createGarmentFitting(mesh) {
       }
       upper=null;
     }
+    if (trim) {
+      trim.removeFromParent();
+      trim.geometry.dispose();
+      for (const material of trim.material) material.dispose();
+      trim=null;
+    }
     for (const ankle of ankles) {
       ankle.removeFromParent();
       ankle.geometry.dispose();
@@ -485,9 +677,10 @@ export function createGarmentFitting(mesh) {
     const customTop=Boolean(tops[outfit.top?.style]);
     const style=outfit.trouserStyle ?? "straight";
     const details=outfit.outfitCode?.pants;
-    mesh.geometry=customTop || style!=="straight" || details?.width || details?.length
+    mesh.geometry=customTop || style!=="straight" || details?.width || details?.length || (details?.hem && details.hem!=="plain")
       ? pantsGeometry(original,style,!customTop,details) : original;
     if(customTop) upper=makeShirt(outfit,mesh);
-    if(details?.length< -3) ankles=makeAnkles(mesh,-details.length*.01);
+    trim=makeTrouserDetails(mesh,style,details??{},outfit.trousers??[43,44,49]);
+    if(details?.length< -3) ankles=makeAnkles(mesh,-details.length*.01,details.hem==="ribbed");
   };
 }

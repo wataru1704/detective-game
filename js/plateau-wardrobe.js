@@ -1,6 +1,6 @@
 import * as THREE from "three";
-import { createGarmentFitting, frontSize, topStyles, trouserStyles } from "./plateau-garments.js?v=4";
-import { outfitPrompt, readOutfitCode } from "./plateau-outfit-code.js?v=3";
+import { createGarmentFitting, fabricProperties, frontSize, makeFabricCanvas, topStyles, trouserStyles } from "./plateau-garments.js?v=5";
+import { outfitPrompt, readOutfitCode } from "./plateau-outfit-code.js?v=4";
 
 const storageKey="kannai-outfit-v1";
 const swatchSize=16;
@@ -91,9 +91,21 @@ function outfitMaterial(model) {
   const fit=createGarmentFitting(garment);
   let originalPixels;
   let customized=null;
+  let fabricRoughness=null;
+  function releaseRoughness() {
+    if (!fabricRoughness) return;
+    fabricRoughness.dispose();
+    fabricRoughness=null;
+  }
   function apply(outfit) {
     fit(outfit);
-    if ((!outfit.jacket || outfit.top) && !outfit.trousers) {
+    const pants=outfit.outfitCode?.pants;
+    const jacket=outfit.top ? null : outfit.outfitCode?.top;
+    const hasFabric=part=>part && (part.fabric || part.wash || (part.pattern && part.pattern!=="solid"));
+    const customPants=hasFabric(pants) || pants?.stitch || (pants?.hem && pants.hem!=="plain");
+    const customJacket=hasFabric(jacket);
+    releaseRoughness();
+    if ((!outfit.jacket || outfit.top) && !outfit.trousers && !customPants && !customJacket) {
       garment.material=original;
       customized?.map.dispose();
       customized?.dispose();
@@ -107,17 +119,57 @@ function outfitMaterial(model) {
     }
     const output=new ImageData(new Uint8ClampedArray(originalPixels.data),width,height);
     const data=output.data;
+    const fabricSize=256;
+    const pantsPixels=customPants ? makeFabricCanvas(outfit.trousers??[43,44,49],pants,fabricSize)
+      .getContext("2d").getImageData(0,0,fabricSize,fabricSize).data : null;
+    const jacketPixels=customJacket ? makeFabricCanvas(outfit.jacket??[43,44,49],jacket,fabricSize)
+      .getContext("2d").getImageData(0,0,fabricSize,fabricSize).data : null;
+    const stitch=pants?.stitch?.match(/\w{2}/g).map(pair=>parseInt(pair,16));
+    const hasCuff=pants?.hem==="rolled" || pants?.hem==="ribbed";
+    const pantsRoughness=fabricProperties[pants?.fabric]?.roughness;
+    const jacketRoughness=fabricProperties[jacket?.fabric]?.roughness;
+    const roughnessCanvas=pantsRoughness===undefined && jacketRoughness===undefined ? null : newCanvas(width,height);
+    const roughnessContext=roughnessCanvas?.getContext("2d");
+    let roughnessPixels;
+    if (roughnessContext) {
+      roughnessContext.fillStyle="#fff";
+      roughnessContext.fillRect(0,0,width,height);
+      if (original.roughnessMap) roughnessContext.drawImage(original.roughnessMap.image,0,0,width,height);
+      roughnessPixels=roughnessContext.getImageData(0,0,width,height);
+    }
     for (let y=0;y<height;y++) {
       for (let x=0;x<width;x++) {
         const u=x/width,v=y/height;
         const part=fabricPart(u,v);
         const colors=outfit[part];
-        if (!colors) continue;
+        if (!part || (part==="jacket" && outfit.top)) continue;
         const i=(y*width+x)*4;
-        const tone=(data[i]*.22+data[i+1]*.65+data[i+2]*.13);
+        const tone=data[i]*.22+data[i+1]*.65+data[i+2]*.13;
         if (Math.abs(u-.5)<.064 && v>.426 && v<.594 && tone>65) continue;
+        if (part==="trousers" && pantsPixels) {
+          const side=Math.min(u,1-u);
+          const mainLeg=side<.274;
+          const cuff=hasCuff && mainLeg && v>.388;
+          const sampleX=Math.floor(side*fabricSize*4)%fabricSize;
+          const sampleY=Math.floor(v*fabricSize*3)%fabricSize;
+          const offset=(sampleY*fabricSize+sampleX)*4;
+          const shading=.69+THREE.MathUtils.smoothstep(tone,2,48)*.42;
+          const cuffShade=cuff ? (pants.hem==="rolled" ? 1.38 : .68+(x%5<2?.13:0)) : 1;
+          const seam=stitch && mainLeg && ((Math.abs(side-.155)<.0018 && y%7<4) || (cuff && Math.abs(v-.391)<.0019 && x%7<4));
+          for (let channel=0;channel<3;channel++) data[i+channel]=seam ? stitch[channel]*shading : pantsPixels[offset+channel]*shading*cuffShade;
+          if (pantsRoughness!==undefined) roughnessPixels.data[i+1]=Math.min(255,255*pantsRoughness/(original.roughness||1));
+          continue;
+        }
         // Keep dark folds, seam detail and unmodified shoes, shirt and skin.
         const shading=.65+THREE.MathUtils.smoothstep(tone,2,48)*.47;
+        if (part==="jacket" && jacketPixels) {
+          const tx=Math.floor(u*fabricSize*3)%fabricSize,ty=Math.floor(v*fabricSize*4)%fabricSize;
+          const offset=(ty*fabricSize+tx)*4;
+          for (let channel=0;channel<3;channel++) data[i+channel]=jacketPixels[offset+channel]*shading;
+          if (jacketRoughness!==undefined) roughnessPixels.data[i+1]=Math.min(255,255*jacketRoughness/(original.roughness||1));
+          continue;
+        }
+        if (!colors) continue;
         const tileX=Math.floor(x*swatchSize*8/width)%(swatchSize*2);
         const tileY=Math.floor(y*swatchSize*8/height)%(swatchSize*2);
         const offset=colors.length===3 ? 0 : (mirror(tileY)*swatchSize+mirror(tileX))*3;
@@ -133,6 +185,13 @@ function outfitMaterial(model) {
       texture.anisotropy=original.map.anisotropy;
       customized.map=texture;
     }
+    if (roughnessContext) {
+      roughnessContext.putImageData(roughnessPixels,0,0);
+      fabricRoughness=new THREE.CanvasTexture(roughnessCanvas);
+      fabricRoughness.flipY=original.map.flipY;
+    }
+    customized.roughnessMap=fabricRoughness??original.roughnessMap;
+    customized.needsUpdate=true;
     customized.map.needsUpdate=true;
     garment.material=customized;
   }
