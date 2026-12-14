@@ -55,12 +55,15 @@
     <h2 id="wardrobe-title">写真で着せ替え</h2>
     <details class="wardrobe-code-panel">
       <summary>AIの衣装コードを使う</summary>
-      <p>このプロンプトと服の写真を画像対応のAIに送り、返ってきた衣装コードを貼り付けます。</p>
+      <p>プロンプトと服の写真を画像対応のAIに送り、返ってきた衣装コードを貼り付けます。服の形が見える正面・側面・背面があると細部を伝えやすくなります。</p>
+      <label for="wardrobe-code-mode">衣装コードの作り方</label>
+      <select id="wardrobe-code-mode"><option value="custom">写真ごとに3D形状を作る</option><option value="legacy">既製の服を調整する</option></select>
       <label for="wardrobe-prompt">AIに送るプロンプト</label>
       <textarea id="wardrobe-prompt" rows="3" readonly></textarea>
       <button type="button" id="wardrobe-copy">プロンプトをコピー</button>
       <label for="wardrobe-code">AIが返した衣装コード</label>
-      <textarea id="wardrobe-code" rows="4" maxlength="2400" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder='{"version":1,"top":…,"pants":…}'></textarea>
+      <textarea id="wardrobe-code" rows="4" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder='{"version":2,"replace":"upper",…}'></textarea>
+      <button type="button" id="wardrobe-code-example">試着用のコードを入れる</button>
       <button type="button" id="wardrobe-code-apply">コードで着替える</button>
       <p id="wardrobe-code-status" role="status"></p>
       <p class="wardrobe-privacy">AIに送った写真は、そのサービスの設定に従って扱われます。</p>
@@ -102,6 +105,6 @@
     </div>
     <p class="wardrobe-privacy">ゲーム内で選んだ写真は端末内で処理します。衣装設定はこのブラウザーに保存されます。</p>
   </dialog>
-  <script type="module" src="./js/plateau-test.js?v=22"></script>
+  <script type="module" src="./js/plateau-test.js?v=23"></script>
 </body>
 </html>

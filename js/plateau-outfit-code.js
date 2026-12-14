@@ -1,4 +1,6 @@
-export const codeLimit=2400;
+import { customCodeLimit, readCustomOutfit } from "./plateau-custom-outfit-code.js?v=1";
+
+export const codeLimit=customCodeLimit;
 const styles=["suit","tee","shirt","hoodie","jacket","coat","sweater","vest"];
 const cuts=["straight","slim","wide","tapered","flare","cargo"];
 const patterns=["solid","stripes","horizontal","checks","plaid","dots","camo"];
@@ -68,6 +70,7 @@ export function readOutfitCode(raw) {
     try { data=JSON.parse(source.replace(/[“”＂]/g,'"')); }
     catch { throw new Error("AIの返答にあるJSONだけを貼り付けてください。"); }
   }
+  if (data?.version===2) return readCustomOutfit(data);
   if (!hasKeys(data,["version","top","pants"]) || data.version!==1 ||
       !hasKeys(data.top,[...fabricKeys,"style","sleeves","sleeveFit","cuff","length","fit","neckline","neckDepth","closure","hardwareColor","opening","inner","pockets","print"]) ||
       !hasKeys(data.pants,[...fabricKeys,"cut","width","length","hem","cargoPockets","waistband","waistColor"])) throw new Error("対応していない衣装コードです。");
