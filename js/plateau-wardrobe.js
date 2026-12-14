@@ -1,6 +1,8 @@
 import * as THREE from "three";
-import { createGarmentFitting, fabricProperties, frontSize, makeFabricCanvas, topStyles, trouserStyles } from "./plateau-garments.js?v=5";
-import { outfitPrompt, readOutfitCode } from "./plateau-outfit-code.js?v=4";
+import { createGarmentFitting, fabricProperties, frontSize, makeFabricCanvas, topStyles, trouserStyles } from "./plateau-garments.js?v=6";
+import { codeLimit, outfitPrompt, readOutfitCode } from "./plateau-outfit-code.js?v=5";
+import { customOutfitExample, customOutfitPrompt } from "./plateau-custom-outfit-code.js?v=1";
+import { createCustomFitting } from "./plateau-custom-garments.js?v=1";
 
 const storageKey="kannai-outfit-v1";
 const swatchSize=16;
@@ -89,6 +91,7 @@ function outfitMaterial(model) {
   const canvas=newCanvas(source.width,source.height);
   const context=canvas.getContext("2d");
   const fit=createGarmentFitting(garment);
+  const fitCustom=createCustomFitting(garment);
   let originalPixels;
   let customized=null;
   let fabricRoughness=null;
@@ -98,6 +101,17 @@ function outfitMaterial(model) {
     fabricRoughness=null;
   }
   function apply(outfit) {
+    const custom=outfit.outfitCode?.version===2;
+    fitCustom(custom ? outfit.outfitCode : null);
+    if (custom) {
+      fit({});
+      garment.material=original;
+      releaseRoughness();
+      customized?.map.dispose();
+      customized?.dispose();
+      customized=null;
+      return;
+    }
     fit(outfit);
     const pants=outfit.outfitCode?.pants;
     const jacket=outfit.top ? null : outfit.outfitCode?.top;
@@ -216,6 +230,7 @@ export function setupWardrobe(model,dialog,onOpen) {
   const codeInput=document.querySelector("#wardrobe-code");
   const codeStatus=document.querySelector("#wardrobe-code-status");
   const promptText=document.querySelector("#wardrobe-prompt");
+  const codeMode=document.querySelector("#wardrobe-code-mode");
   const apply=outfitMaterial(model);
   if (!apply) return;
   let outfit=readOutfit();
@@ -224,7 +239,19 @@ export function setupWardrobe(model,dialog,onOpen) {
   let drag=null;
   let fileRequest=0;
   apply(outfit);
-  promptText.value=outfitPrompt;
+  const showPrompt=()=>{promptText.value=codeMode.value==="legacy" ? outfitPrompt : customOutfitPrompt;};
+  codeInput.maxLength=codeLimit;
+  codeMode.value=outfit.outfitCode?.version===1 ? "legacy" : "custom";
+  showPrompt();
+  codeMode.addEventListener("change",showPrompt);
+  document.querySelector("#wardrobe-code-example").addEventListener("click",()=>{
+    if (codeInput.value.trim()) {
+      codeStatus.textContent="入力欄を空にすると、試着用のコードを入れられます。";
+      return;
+    }
+    codeInput.value=JSON.stringify(customOutfitExample);
+    codeStatus.textContent="左右で袖丈が違う服の例を入力しました。";
+  });
 
   function showOptions() {
     frontOption.hidden=top.value==="suit" || part.value!=="jacket";
@@ -253,7 +280,7 @@ export function setupWardrobe(model,dialog,onOpen) {
   }
   document.querySelector("#wardrobe-copy").addEventListener("click",async ()=>{
     try {
-      await navigator.clipboard.writeText(outfitPrompt);
+      await navigator.clipboard.writeText(promptText.value);
       codeStatus.textContent="プロンプトをコピーしました。写真と一緒にAIへ送ってください。";
     } catch {
       promptText.focus();
@@ -312,7 +339,7 @@ export function setupWardrobe(model,dialog,onOpen) {
     if (!onOpen()) return;
     status.textContent="";
     codeStatus.textContent="";
-    codeInput.value=outfit.outfitCode ? JSON.stringify(outfit.outfitCode,null,2) : "";
+    codeInput.value=outfit.outfitCode ? JSON.stringify(outfit.outfitCode) : "";
     top.value=outfit.top?.style ?? "suit";
     trousers.value=outfit.trouserStyle ?? "straight";
     front.checked=false;
@@ -368,7 +395,8 @@ export function setupWardrobe(model,dialog,onOpen) {
   });
   applyButton.addEventListener("click",()=>{
     const next={...outfit};
-    if (next.outfitCode && (next.outfitCode.top.style!==top.value || next.outfitCode.pants.cut!==trousers.value)) {
+    if (next.outfitCode && (next.outfitCode.version===2 ||
+        next.outfitCode.top.style!==top.value || next.outfitCode.pants.cut!==trousers.value)) {
       delete next.outfitCode;
     }
     if (top.value!=="suit") {
